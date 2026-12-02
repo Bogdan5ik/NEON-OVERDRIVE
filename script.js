@@ -1269,7 +1269,7 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                 synSlot.className = 'hud-mod-slot hud-syn-slot cyber-clip-sm';
                 synSlot.style.borderColor = syn.color;
                 synSlot.innerHTML = `
-                    <span style="font-size: 13px; font-weight: 800;">✦</span>
+                    <span style="font-size: 13px; font-weight: 800;">★</span>
                     <div class="hud-mod-tooltip cyber-clip-sm">
                         <div style="font-family: var(--font-mono); font-size: 11px; color: ${syn.color}; font-weight: 700;">СИНЕРГИЯ: ${syn.name}</div>
                         <div style="font-size: 11px; color: #cbd5e1; margin-top: 3px;">${syn.desc}</div>
@@ -1408,7 +1408,7 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                     sDiv.className = 'pause-mod-card cyber-clip-sm';
                     sDiv.style.borderColor = syn.color;
                     sDiv.innerHTML = `
-                        <span style="font-size: 16px; color: ${syn.color};">✦</span>
+                        <span style="font-size: 16px; color: ${syn.color};">★</span>
                         <div>
                             <div style="font-family: var(--font-mono); font-size: 10px; color: ${syn.color}; font-weight: 700;">СИНЕРГИЯ</div>
                             <div style="font-family: var(--font-mono); font-size: 11px; color: #fff; font-weight: 700;">${syn.name}</div>
