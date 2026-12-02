@@ -53,6 +53,9 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                 isTouchDevice = true;
                 updateTouchClass();
             }
+            if (typeof requestMobileFullscreen === 'function') {
+                requestMobileFullscreen();
+            }
         }, { passive: true, once: true });
 
         // --- 2. СИНТЕЗАТОР ЗВУКОВ (WEB AUDIO API) ---
@@ -469,20 +472,43 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             return Math.max(0.64, Math.min(0.75, baseScale * 1.15));
         }
 
-        function requestMobileFullscreen() {
-            if (!isTouchDevice) return;
+        function isFullscreenActive() {
+            return !!(document.fullscreenElement || document.webkitFullscreenElement);
+        }
+
+        function enterFullscreen(lockLandscape = false) {
             const docEl = document.documentElement;
-            const isFs = document.fullscreenElement || document.webkitFullscreenElement;
-            if (!isFs) {
+            if (!isFullscreenActive()) {
                 const req = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
                 if (req) {
                     req.call(docEl).catch(() => {});
                 }
             }
-            if (screen.orientation && screen.orientation.lock) {
+            if (lockLandscape && screen.orientation && screen.orientation.lock) {
                 screen.orientation.lock('landscape').catch(() => {});
             }
-            window.scrollTo(0, 1);
+            if (isTouchDevice) window.scrollTo(0, 1);
+        }
+
+        function exitFullscreenMode() {
+            if (isFullscreenActive()) {
+                const exitFs = document.exitFullscreen || document.webkitExitFullscreen;
+                if (exitFs) exitFs.call(document).catch(() => {});
+            }
+        }
+
+        function toggleFullscreenMode(lockLandscape = false) {
+            if (isFullscreenActive()) {
+                exitFullscreenMode();
+            } else {
+                enterFullscreen(lockLandscape);
+            }
+            setTimeout(syncFullscreenUI, 150);
+        }
+
+        function requestMobileFullscreen() {
+            if (!isTouchDevice) return;
+            enterFullscreen(true);
         }
 
         function resizeCanvas() {
@@ -1084,6 +1110,7 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                 });
             }
 
+            ensurePauseFullscreenRow();
             syncSettingsUI();
         }
 
@@ -1299,6 +1326,8 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             const dmgBtn = document.getElementById('damageNumbersToggle');
             dmgBtn.textContent = userSettings.showDamage ? 'ВКЛ' : 'ВЫКЛ';
             dmgBtn.classList.toggle('off', !userSettings.showDamage);
+
+            syncFullscreenUI();
         }
 
         // --- 15. ФОНОВЫЙ ДЕМО-РЕЖИМ В ГЛАВНОМ МЕНЮ ---
@@ -2249,8 +2278,80 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             renderCodex('enemies');
         });
 
+        function ensureFullscreenSettingRow() {
+            const settingsScreen = document.getElementById('settingsScreen');
+            if (!settingsScreen) return;
+            let fsBtn = document.getElementById('settingsFullscreenToggle');
+            if (!fsBtn) {
+                const list = settingsScreen.querySelector('.settings-list');
+                if (list) {
+                    const row = document.createElement('div');
+                    row.className = 'setting-row';
+                    row.innerHTML = `
+                        <label for="settingsFullscreenToggle">ПОЛНОЭКРАННЫЙ РЕЖИМ</label>
+                        <button id="settingsFullscreenToggle" type="button" class="toggle-btn off">ВЫКЛ</button>
+                    `;
+                    list.appendChild(row);
+                    fsBtn = document.getElementById('settingsFullscreenToggle');
+                    fsBtn.addEventListener('click', () => {
+                        sound.init();
+                        toggleFullscreenMode(false);
+                    });
+                }
+            }
+            syncFullscreenUI();
+        }
+
+        function ensurePauseFullscreenRow() {
+            const pauseScreen = document.getElementById('pauseScreen');
+            if (!pauseScreen) return;
+            let pFsBtn = document.getElementById('pauseFullscreenToggle');
+            if (!pFsBtn) {
+                const quickSettings = pauseScreen.querySelector('.pause-quick-settings');
+                if (quickSettings) {
+                    const row = document.createElement('div');
+                    row.className = 'stat-line';
+                    row.style.alignItems = 'center';
+                    row.style.borderBottom = 'none';
+                    row.innerHTML = `
+                        <span>ПОЛНЫЙ ЭКРАН:</span>
+                        <button id="pauseFullscreenToggle" type="button" class="toggle-btn off" style="padding: 2px 10px; font-size: 11px; min-width: 60px;">ВЫКЛ</button>
+                    `;
+                    quickSettings.appendChild(row);
+                    pFsBtn = document.getElementById('pauseFullscreenToggle');
+                    pFsBtn.addEventListener('click', () => {
+                        sound.init();
+                        toggleFullscreenMode(false);
+                    });
+                }
+            }
+        }
+
+        function syncFullscreenUI() {
+            const active = isFullscreenActive();
+            document.body.classList.toggle('is-fullscreen', active);
+
+            const mobileBtn = document.getElementById('mobileFullscreenBtn');
+            if (mobileBtn) {
+                mobileBtn.textContent = active ? '✕ ЭКРАН' : '⛶ ЭКРАН';
+            }
+
+            const settingsBtn = document.getElementById('settingsFullscreenToggle');
+            if (settingsBtn) {
+                settingsBtn.textContent = active ? 'ВКЛ' : 'ВЫКЛ';
+                settingsBtn.classList.toggle('off', !active);
+            }
+
+            const pauseBtn = document.getElementById('pauseFullscreenToggle');
+            if (pauseBtn) {
+                pauseBtn.textContent = active ? 'ВКЛ' : 'ВЫКЛ';
+                pauseBtn.classList.toggle('off', !active);
+            }
+        }
+
         document.getElementById('openSettingsBtn').addEventListener('click', () => {
             hideAllOverlays();
+            ensureFullscreenSettingRow();
             syncSettingsUI();
             document.getElementById('settingsScreen').classList.remove('hidden');
         });
@@ -2348,35 +2449,29 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
         };
 
         function createMobileFullscreenButton() {
-    if (document.getElementById('mobileFullscreenBtn')) return;
-    const btn = document.createElement('button');
-    btn.id = 'mobileFullscreenBtn';
-    btn.type = 'button';
-    btn.className = 'mobile-fullscreen-btn cyber-clip-sm';
-    btn.textContent = '⛶ ПОЛНЫЙ ЭКРАН';
+            if (document.getElementById('mobileFullscreenBtn')) return;
+            const btn = document.createElement('button');
+            btn.id = 'mobileFullscreenBtn';
+            btn.type = 'button';
+            btn.className = 'mobile-fullscreen-btn cyber-clip-sm';
+            btn.textContent = '⛶ ЭКРАН';
 
-    function syncFullscreenButton() {
-        const active = !!(document.fullscreenElement || document.webkitFullscreenElement);
-        document.body.classList.toggle('is-fullscreen', active);
-        btn.textContent = active ? '✕ ВЫЙТИ' : '⛶ ПОЛНЫЙ ЭКРАН';
-    }
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                sound.init();
+                toggleFullscreenMode(true);
+            });
 
-    btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        sound.init();
-        const isFs = document.fullscreenElement || document.webkitFullscreenElement;
-        if (!isFs) {
-            requestMobileFullscreen();
-        } else {
-            const exitFs = document.exitFullscreen || document.webkitExitFullscreen;
-            if (exitFs) exitFs.call(document).catch(() => {});
+            document.addEventListener('fullscreenchange', syncFullscreenUI);
+            document.addEventListener('webkitfullscreenchange', syncFullscreenUI);
+
+            const hudTopLeft = document.querySelector('.hud-top-left');
+            if (hudTopLeft && hudTopLeft.parentNode) {
+                hudTopLeft.insertAdjacentElement('afterend', btn);
+            } else {
+                document.body.appendChild(btn);
+            }
+            syncFullscreenUI();
         }
-        setTimeout(syncFullscreenButton, 150);
-    });
 
-    document.addEventListener('fullscreenchange', syncFullscreenButton);
-    document.addEventListener('webkitfullscreenchange', syncFullscreenButton);
-    document.body.appendChild(btn);
-}
-
-createMobileFullscreenButton();
+        createMobileFullscreenButton();

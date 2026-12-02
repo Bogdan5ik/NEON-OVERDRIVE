@@ -641,8 +641,7 @@
             padding: 24px 30px;
             max-width: 920px;
             width: 100%;
-            max-height: 94vh;
-            max-height: 94dvh;
+            max-height: 100%;
             overflow-y: auto;
             text-align: center;
             box-shadow: 0 0 50px rgba(0, 243, 255, 0.18), inset 0 0 28px rgba(184, 41, 255, 0.12);
@@ -1260,48 +1259,98 @@
             font-size: 14px;
         }
 
-        /* Очень маленькие телефоны в ландшафте (высота экрана <= 390px) */
-        @media (max-height: 390px) {
-            .ship-desc {
+        /* Телефоны в ландшафте (высота экрана <= 430px, включая шапку браузера) */
+        @media (max-height: 430px) {
+            .overlay-screen {
+                align-items: flex-start;
+                padding: 6px 10px;
+            }
+            .ship-desc,
+            .ship-stat-bars {
                 display: none;
             }
             .panel {
-                padding: 10px 14px;
+                padding: 8px 12px;
+                margin: 0 auto;
+            }
+            .glitch-title {
+                font-size: 20px;
+                margin-bottom: 1px;
             }
             .protocol-sub {
+                font-size: 9px;
+                margin-bottom: 5px;
+            }
+            .section-heading {
+                font-size: 9px;
+                margin-bottom: 4px;
+                padding-bottom: 2px;
+            }
+            .ship-selector {
+                gap: 6px;
                 margin-bottom: 6px;
             }
+            .ship-card {
+                padding: 6px 8px;
+            }
+            .ship-card-header {
+                margin-bottom: 0;
+            }
+            .ship-name {
+                font-size: 12px;
+            }
+            .ship-tag {
+                font-size: 9px;
+                padding: 1px 4px;
+            }
             .career-stats {
-                margin-bottom: 8px;
+                gap: 6px;
+                margin-bottom: 7px;
+            }
+            .career-box {
+                padding: 4px 6px;
+            }
+            .career-val {
+                font-size: 13px;
+            }
+            .neon-btn {
+                font-size: 11px;
+                padding: 7px 14px;
             }
         }
+
         .mobile-fullscreen-btn {
-    position: fixed;
-    top: max(10px, env(safe-area-inset-top));
-    right: max(12px, env(safe-area-inset-right));
-    z-index: 30;
-    display: none;
-    pointer-events: auto;
-    touch-action: manipulation;
-    background: rgba(8, 12, 24, 0.88);
-    border: 1.5px solid var(--neon-cyan);
-    color: var(--neon-cyan);
-    font-family: var(--font-mono);
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 1px;
-    padding: 6px 10px;
-    box-shadow: 0 0 14px rgba(0, 243, 255, 0.35);
-    cursor: pointer;
-}
+            display: none;
+            pointer-events: auto;
+            touch-action: manipulation;
+            background: var(--glass-bg);
+            border: 1px solid var(--glass-border);
+            color: var(--neon-cyan);
+            height: 30px;
+            padding: 0 8px;
+            font-family: var(--font-mono);
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.6px;
+            cursor: pointer;
+            white-space: nowrap;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            backdrop-filter: blur(6px);
+            transition: all 0.18s ease;
+        }
 
-body.touch-device .mobile-fullscreen-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-}
+        .mobile-fullscreen-btn:hover {
+            border-color: var(--neon-cyan);
+            background: rgba(0, 243, 255, 0.16);
+        }
 
-body.is-fullscreen .mobile-fullscreen-btn {
-    border-color: var(--neon-green);
-    color: var(--neon-green);
-}
+        body.touch-device .mobile-fullscreen-btn {
+            display: inline-flex;
+        }
+
+        body.is-fullscreen .mobile-fullscreen-btn {
+            border-color: var(--neon-green);
+            color: var(--neon-green);
+        }
