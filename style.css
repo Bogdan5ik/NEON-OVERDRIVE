@@ -1275,3 +1275,33 @@
                 margin-bottom: 8px;
             }
         }
+        .mobile-fullscreen-btn {
+    position: fixed;
+    top: max(10px, env(safe-area-inset-top));
+    right: max(12px, env(safe-area-inset-right));
+    z-index: 30;
+    display: none;
+    pointer-events: auto;
+    touch-action: manipulation;
+    background: rgba(8, 12, 24, 0.88);
+    border: 1.5px solid var(--neon-cyan);
+    color: var(--neon-cyan);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    padding: 6px 10px;
+    box-shadow: 0 0 14px rgba(0, 243, 255, 0.35);
+    cursor: pointer;
+}
+
+body.touch-device .mobile-fullscreen-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+body.is-fullscreen .mobile-fullscreen-btn {
+    border-color: var(--neon-green);
+    color: var(--neon-green);
+}

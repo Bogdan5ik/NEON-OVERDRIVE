@@ -2346,3 +2346,37 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             resizeCanvas();
             requestAnimationFrame(gameLoop);
         };
+
+        function createMobileFullscreenButton() {
+    if (document.getElementById('mobileFullscreenBtn')) return;
+    const btn = document.createElement('button');
+    btn.id = 'mobileFullscreenBtn';
+    btn.type = 'button';
+    btn.className = 'mobile-fullscreen-btn cyber-clip-sm';
+    btn.textContent = '⛶ ПОЛНЫЙ ЭКРАН';
+
+    function syncFullscreenButton() {
+        const active = !!(document.fullscreenElement || document.webkitFullscreenElement);
+        document.body.classList.toggle('is-fullscreen', active);
+        btn.textContent = active ? '✕ ВЫЙТИ' : '⛶ ПОЛНЫЙ ЭКРАН';
+    }
+
+    btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        sound.init();
+        const isFs = document.fullscreenElement || document.webkitFullscreenElement;
+        if (!isFs) {
+            requestMobileFullscreen();
+        } else {
+            const exitFs = document.exitFullscreen || document.webkitExitFullscreen;
+            if (exitFs) exitFs.call(document).catch(() => {});
+        }
+        setTimeout(syncFullscreenButton, 150);
+    });
+
+    document.addEventListener('fullscreenchange', syncFullscreenButton);
+    document.addEventListener('webkitfullscreenchange', syncFullscreenButton);
+    document.body.appendChild(btn);
+}
+
+createMobileFullscreenButton();
