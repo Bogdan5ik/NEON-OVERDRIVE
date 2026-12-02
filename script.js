@@ -1821,7 +1821,7 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
         // --- 16. ИГРОВОЙ ЦИКЛ ОБНОВЛЕНИЯ ---
         function update(dt) {
             globalTime += dt;
-            bgGridOffset = (bgGridOffset + 24 * dt) % 50;
+            bgGridOffset = (bgGridOffset + 28 * dt) % 100;
 
             if (shakeTime > 0) {
                 shakeTime -= dt;
@@ -2119,8 +2119,19 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                         });
                     }
                 } else if (e.type === 'shielder') {
-                    e.shieldAngle = toPlayerAngle;
-                    e.angle = toPlayerAngle;
+                    // Поворачиваем щит и корпус на много медленнее
+                    let diff = toPlayerAngle - e.shieldAngle;
+                    while (diff > Math.PI) diff -= Math.PI * 2;
+                    while (diff < -Math.PI) diff += Math.PI * 2;
+                    const shieldTurnSpeed = 0.8; // рад/сек — очень медленный поворот
+                    const maxStep = shieldTurnSpeed * dt;
+                    if (Math.abs(diff) <= maxStep) {
+                        e.shieldAngle = toPlayerAngle;
+                    } else {
+                        e.shieldAngle += Math.sign(diff) * maxStep;
+                    }
+                    e.angle = e.shieldAngle;
+
                     let moveDir = 0.55;
                     if (dToPlayer < 160) moveDir = -0.35;
                     else if (dToPlayer > 380) moveDir = 0.9;
@@ -2132,7 +2143,7 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                         e.shootTimer = rand(2.2, 3.0);
                         sound.playEnemyShoot();
                         for (const side of [-0.35, 0.35]) {
-                            const a = toPlayerAngle + side;
+                            const a = e.shieldAngle + side;
                             enemyBullets.push({
                                 x: e.x + Math.cos(a) * e.radius,
                                 y: e.y + Math.sin(a) * e.radius,
@@ -2377,7 +2388,7 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             ctx.save();
             ctx.strokeStyle = 'rgba(0, 243, 255, 0.065)';
             ctx.lineWidth = 1;
-            const step = LOW_PERF_OPTIMIZATIONS ? 80 : 50;
+            const step = 100;
             const offset = bgGridOffset % step;
 
             ctx.beginPath();
