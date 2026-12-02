@@ -233,6 +233,9 @@
             );
             background-size: 100% 4px;
             z-index: 5;
+            opacity: 1;
+            visibility: visible;
+            transition: opacity 0.45s ease, visibility 0s linear;
         }
 
         .vignette {
@@ -241,11 +244,28 @@
             pointer-events: none;
             background: radial-gradient(circle at center, transparent 55%, rgba(2, 3, 8, 0.85) 100%);
             z-index: 4;
+            opacity: 1;
+            visibility: visible;
+            transition: opacity 0.45s ease, visibility 0s linear;
         }
 
         body.low-perf .scanlines,
         body.low-perf .vignette {
-            display: none;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.45s ease, visibility 0s linear 0.45s;
+        }
+
+        .hud-top-left,
+        .wave-panel,
+        .score-panel,
+        .hud-btn,
+        .hud-bottom-left,
+        .radar-box,
+        .overlay-screen {
+            transition:
+                backdrop-filter 0.45s ease,
+                -webkit-backdrop-filter 0.45s ease;
         }
 
         body.low-perf .hud-top-left,
@@ -933,6 +953,16 @@
             font-size: 13px;
             color: #e2e8f0;
         }
+        .codex-icon {
+    width: 34px;
+    min-width: 34px;
+    max-width: 34px;
+    flex-shrink: 0;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    text-align: center;
+}
 
         input[type="range"] {
             accent-color: var(--neon-cyan);
@@ -957,6 +987,8 @@
             background: rgba(100, 116, 139, 0.15);
             color: #94a3b8;
         }
+
+        
 
         .pause-panel {
             max-width: 1060px;
@@ -1097,7 +1129,7 @@
 
         .gameover-stats {
             display: grid;
-            grid-template-columns: repeat(4, 1fr);
+            grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
             gap: 10px;
             margin: 14px 0;
         }
@@ -1327,7 +1359,7 @@
             border: 1px solid var(--glass-border);
             color: var(--neon-cyan);
             height: 30px;
-            padding: 0 8px;
+            padding: 0 9px;
             font-family: var(--font-mono);
             font-size: 10px;
             font-weight: 700;
@@ -1339,11 +1371,18 @@
             gap: 4px;
             backdrop-filter: blur(6px);
             transition: all 0.18s ease;
+            z-index: 16;
         }
 
         .mobile-fullscreen-btn:hover {
             border-color: var(--neon-cyan);
             background: rgba(0, 243, 255, 0.16);
+        }
+
+        @media (max-width: 960px), (max-height: 540px) {
+            .mobile-fullscreen-btn {
+                display: inline-flex;
+            }
         }
 
         body.touch-device .mobile-fullscreen-btn {
@@ -1353,4 +1392,60 @@
         body.is-fullscreen .mobile-fullscreen-btn {
             border-color: var(--neon-green);
             color: var(--neon-green);
+        }
+        .hud-syn-slot {
+            background: rgba(12, 18, 36, 0.95);
+            box-shadow: 0 0 10px rgba(0, 243, 255, 0.25);
+        }
+
+
+        /* Проклятые модули */
+        .upgrade-card.cursed {
+            border-color: rgba(255, 42, 42, 0.65);
+            background: rgba(40, 8, 12, 0.94);
+        }
+        .upgrade-card.cursed:hover {
+            border-color: var(--neon-red);
+            box-shadow: 0 10px 28px rgba(255, 42, 42, 0.4);
+        }
+
+        /* Мета-магазин и медали */
+        .meta-shop {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+        .meta-card {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(0, 243, 255, 0.25);
+            padding: 8px 12px;
+            text-align: left;
+        }
+        .medals-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+            gap: 8px;
+            margin-bottom: 14px;
+        }
+        .medal-chip {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(0, 0, 0, 0.35);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            padding: 7px 10px;
+            text-align: left;
+        }
+        .medal-chip.unlocked {
+            border-color: rgba(255, 230, 0, 0.45);
+            background: rgba(255, 230, 0, 0.06);
+        }
+
+        @media (max-width: 960px), (max-height: 540px) {
+            .meta-card { padding: 6px 8px; }
+            .medals-grid { grid-template-columns: repeat(2, 1fr); gap: 6px; }
         }

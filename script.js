@@ -1,5 +1,10 @@
 const SETTINGS_KEY = 'neon_overdrive_settings_v2';
-        const CAREER_KEY = 'neon_overdrive_career_v2';
+        const CAREER_KEY = 'neon_overdrive_career_v3';
+        const META_KEY = 'neon_overdrive_meta_v1';
+        const MEDALS_KEY = 'neon_overdrive_medals_v1';
+
+        // Оптимизации производительности работают постоянно.
+        const LOW_PERF_OPTIMIZATIONS = true;
 
         let userSettings = {
             sfxVolume: 1.0,       // 0.0 - 1.0
@@ -12,7 +17,30 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
         let careerStats = {
             bestScore: parseInt(localStorage.getItem('neon_overdrive_best') || '0', 10),
             maxWave: 1,
-            totalKills: 0
+            totalKills: 0,
+            totalRuns: 0,
+            cores: 0
+        };
+
+        // Мета-прогрессия: постоянные улучшения за кибер-ядра
+        let metaProgress = {
+            cores: 0,
+            unlocks: {
+                hull_boost: 0,    // +8 HP за уровень (макс 5)
+                xp_boost: 0,      // +6% XP за уровень (макс 5)
+                crit_edge: 0      // +2% крита за уровень (макс 5)
+            }
+        };
+
+        // Локальные медали / цели
+        let medals = {
+            wave8: false,
+            wave12: false,
+            score25k: false,
+            score75k: false,
+            boss3: false,
+            noDamageWave5: false,
+            synergyFirst: false
         };
 
         try {
@@ -20,6 +48,13 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             if (savedSettings) Object.assign(userSettings, savedSettings);
             const savedCareer = JSON.parse(localStorage.getItem(CAREER_KEY));
             if (savedCareer) Object.assign(careerStats, savedCareer);
+            const savedMeta = JSON.parse(localStorage.getItem(META_KEY));
+            if (savedMeta) {
+                if (typeof savedMeta.cores === 'number') metaProgress.cores = savedMeta.cores;
+                if (savedMeta.unlocks) Object.assign(metaProgress.unlocks, savedMeta.unlocks);
+            }
+            const savedMedals = JSON.parse(localStorage.getItem(MEDALS_KEY));
+            if (savedMedals) Object.assign(medals, savedMedals);
         } catch (e) {}
 
         function saveSettings() {
@@ -29,6 +64,31 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
         function saveCareer() {
             localStorage.setItem(CAREER_KEY, JSON.stringify(careerStats));
             localStorage.setItem('neon_overdrive_best', careerStats.bestScore.toString());
+        }
+
+        function saveMeta() {
+            localStorage.setItem(META_KEY, JSON.stringify(metaProgress));
+        }
+
+        function saveMedals() {
+            localStorage.setItem(MEDALS_KEY, JSON.stringify(medals));
+        }
+
+        function awardMedal(id) {
+            if (medals[id]) return false;
+            medals[id] = true;
+            saveMedals();
+            return true;
+        }
+
+        function getMetaHullBonus() {
+            return (metaProgress.unlocks.hull_boost || 0) * 8;
+        }
+        function getMetaXpMult() {
+            return 1 + (metaProgress.unlocks.xp_boost || 0) * 0.06;
+        }
+        function getMetaCritBonus() {
+            return (metaProgress.unlocks.crit_edge || 0) * 0.02;
         }
 
         function applyPerfModeClass() {
@@ -385,8 +445,134 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                 icon: '🧲',
                 desc: '+14% к скорости передвижения и +60% к радиусу притяжения кристаллов.',
                 apply: (p) => { p.speed *= 1.14; p.magnetRadius *= 1.6; }
+            },
+            // --- ПРОКЛЯТЫЕ МОДУЛИ (риск / награда) ---
+            {
+                id: 'berserk_core',
+                name: 'ЯДРО БЕРСЕРКА',
+                rarity: 'cursed',
+                rarityLabel: 'ПРОКЛЯТЫЙ МОДУЛЬ',
+                icon: '☠️',
+                desc: '+80% урона и +1 пробой. Рывок недоступен до конца забега.',
+                apply: (p) => {
+                    p.damage *= 1.8;
+                    p.pierce += 1;
+                    p.dashLocked = true;
+                    p.dashTimer = 999;
+                    p.dashCooldown = 99;
+                }
+            },
+            {
+                id: 'point_blank',
+                name: 'ТОЧЕЧНЫЙ УДАР',
+                rarity: 'cursed',
+                rarityLabel: 'ПРОКЛЯТЫЙ МОДУЛЬ',
+                icon: '💢',
+                desc: '×2 урон в упор (≤180). Вампиризм и лечение отключены.',
+                apply: (p) => {
+                    p.pointBlank = true;
+                    p.vampChance = 0;
+                    p.noHeal = true;
+                }
+            },
+            {
+                id: 'glass_cannon',
+                name: 'СТЕКЛЯННАЯ ПУШКА',
+                rarity: 'cursed',
+                rarityLabel: 'ПРОКЛЯТЫЙ МОДУЛЬ',
+                icon: '🩸🔥',
+                desc: '+55% скорострельности и +40% урона. Макс. HP −40 и нет регена.',
+                apply: (p) => {
+                    p.fireRate *= 1.55;
+                    p.damage *= 1.4;
+                    p.maxHp = Math.max(30, p.maxHp - 40);
+                    p.hp = Math.min(p.hp, p.maxHp);
+                    p.noHeal = true;
+                    p.vampChance = 0;
+                }
             }
         ];
+
+        // --- 4B. СИСТЕМА СИНЕРГИИ МОДУЛЕЙ (6 читаемых синергий) ---
+        const MODULE_SYNERGIES = [
+            {
+                id: 'arc_ricochet',
+                name: 'ЭЛЕКТРО-РИКОШЕТ',
+                icon: '⚡💠',
+                color: '#00f3ff',
+                reqText: 'Рикошет ур.1 + Дуговой разрядник ур.1',
+                desc: 'Отскоки пуль от стен бьют молнией по ближайшему врагу, а дуги наносят +30% урона.',
+                check: (mods) => (mods.ricochet || 0) >= 1 && (mods.chain || 0) >= 1
+            },
+            {
+                id: 'shrapnel_nova',
+                name: 'ОСКОЛОЧНАЯ ДЕТОНАЦИЯ',
+                icon: '🔱🔥',
+                color: '#ff8800',
+                reqText: 'Расщепитель пучка ур.1 + Плазменный перегрев ур.2',
+                desc: 'Попадания с шансом 40% вызывают разрывной импульс по области (55% урона пули).',
+                check: (mods) => (mods.multishot || 0) >= 1 && (mods.damage || 0) >= 2
+            },
+            {
+                id: 'crimson_overdrive',
+                name: 'КРОВАВАЯ СВЕРХПРОВОДИМОСТЬ',
+                icon: '🩸⚡',
+                color: '#ff007f',
+                reqText: 'Нано-сифон ур.1 + Разгон тактовой частоты ур.2',
+                desc: 'Нано-сифон лечит +10 HP и даёт +25% скорострельности на 3 сек при убийстве.',
+                check: (mods) => (mods.vampirism || 0) >= 1 && (mods.firerate || 0) >= 2
+            },
+            {
+                id: 'drone_swarm',
+                name: 'РОЙ СТРАЖЕЙ',
+                icon: '🛸🌩️',
+                color: '#00ff88',
+                reqText: 'Орбитальный страж ур.2',
+                desc: 'Дроны ускоряются и периодически выстреливают плазменными зарядами по врагам.',
+                check: (mods) => (mods.drones || 0) >= 2
+            },
+            {
+                id: 'pierce_arc',
+                name: 'ПРОБОЙНАЯ ДУГА',
+                icon: '☄️🌩️',
+                color: '#b829ff',
+                reqText: 'Рельсотронный пробой ур.1 + Дуговой разрядник ур.1',
+                desc: 'Каждое попадание с пробоем мгновенно бьёт дугой по 2 ближайшим целям (+20% урона).',
+                check: (mods) => (mods.pierce || 0) >= 1 && (mods.chain || 0) >= 1
+            },
+            {
+                id: 'dash_siphon',
+                name: 'ФАЗОВЫЙ СИФОН',
+                icon: '💥🩸',
+                color: '#ffe600',
+                reqText: 'Импульс рывка ур.1 + Нано-сифон ур.1',
+                desc: 'Рывок восстанавливает 12 HP и оставляет усиленную шоковую волну.',
+                check: (mods) => (mods.dash_nova || 0) >= 1 && (mods.vampirism || 0) >= 1
+            }
+        ];
+
+        function getActiveSynergies(p = player) {
+            if (!p || !p.installedModules) return [];
+            return MODULE_SYNERGIES.filter(syn => syn.check(p.installedModules));
+        }
+
+        function refreshSynergies(announceNew = false) {
+            if (!player) return [];
+            const prevIds = new Set(player.activeSynergies || []);
+            const currentList = getActiveSynergies(player);
+            player.activeSynergies = currentList.map(s => s.id);
+
+            if (announceNew) {
+                currentList.forEach(syn => {
+                    if (!prevIds.has(syn.id)) {
+                        sound.playLevelUp();
+                        spawnShockwave(player.x, player.y, 190, syn.color, 4);
+                        spawnFloatingText(player.x, player.y - 36, `СИНЕРГИЯ: ${syn.name}!`, syn.color, 18);
+                    }
+                });
+            }
+            return currentList;
+        }
 
         const ENEMY_TYPES = {
             rusher: {
@@ -437,6 +623,18 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                 xp: 40,
                 shape: 'octagon'
             },
+            shielder: {
+                name: 'Щитоносец-пентагон',
+                icon: '🛡️',
+                desc: 'Держит направленный фронтальный щит. Атакуйте с фланга или сзади — щит блокирует снаряды спереди.',
+                color: '#38bdf8',
+                radius: 22,
+                hp: 120,
+                speed: 95,
+                score: 260,
+                xp: 32,
+                shape: 'pentagon'
+            },
             boss: {
                 name: 'КИБЕР-ОВЕРЛОРД',
                 icon: '☠️',
@@ -456,6 +654,7 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
         const ctx = canvas.getContext('2d');
         const radarCanvas = document.getElementById('radarCanvas');
         const radarCtx = radarCanvas.getContext('2d');
+        
 
         let viewWidth = window.innerWidth;
         let viewHeight = window.innerHeight;
@@ -520,7 +719,7 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             width = Math.round(viewWidth / arenaZoom);
             height = Math.round(viewHeight / arenaZoom);
 
-            const maxDpr = userSettings.lowPerfMode ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
+            const maxDpr = LOW_PERF_OPTIMIZATIONS ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
             dpr = Math.max(1, maxDpr);
             canvas.width = Math.floor(viewWidth * dpr);
             canvas.height = Math.floor(viewHeight * dpr);
@@ -607,19 +806,19 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
 
         function triggerShake(intensity, duration = 0.18) {
             if (userSettings.shakeMultiplier <= 0) return;
-            const scale = userSettings.lowPerfMode ? 0.5 : 1;
+            const scale = LOW_PERF_OPTIMIZATIONS ? 0.5 : 1;
             shakeIntensity = Math.max(shakeIntensity, intensity * userSettings.shakeMultiplier * scale);
             shakeTime = Math.max(shakeTime, duration);
         }
 
         function triggerHitStop(duration = 0.025) {
-            if (userSettings.lowPerfMode) return;
+            if (LOW_PERF_OPTIMIZATIONS) return;
             hitStopTimer = Math.max(hitStopTimer, duration);
         }
 
         function spawnFloatingText(x, y, text, color = '#ffffff', size = 16) {
             if (!userSettings.showDamage && !isNaN(parseInt(text))) return;
-            const maxTexts = userSettings.lowPerfMode ? 14 : 36;
+            const maxTexts = LOW_PERF_OPTIMIZATIONS ? 14 : 36;
             if (floatingTexts.length >= maxTexts) floatingTexts.shift();
             floatingTexts.push({
                 x, y, vy: -55, text, color, size, life: 0.75, maxLife: 0.75
@@ -627,8 +826,8 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
         }
 
         function spawnParticles(x, y, color, count = 14, speedMin = 60, speedMax = 280, size = 3.5) {
-            const actualCount = userSettings.lowPerfMode ? Math.max(2, Math.ceil(count * 0.4)) : count;
-            const maxParticles = userSettings.lowPerfMode ? 60 : 220;
+            const actualCount = LOW_PERF_OPTIMIZATIONS ? Math.max(2, Math.ceil(count * 0.4)) : count;
+            const maxParticles = LOW_PERF_OPTIMIZATIONS ? 60 : 220;
             for (let i = 0; i < actualCount; i++) {
                 if (particles.length >= maxParticles) particles.shift();
                 const angle = rand(0, Math.PI * 2);
@@ -647,7 +846,7 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
         }
 
         function spawnShockwave(x, y, maxRadius, color, width = 3) {
-            const maxWaves = userSettings.lowPerfMode ? 4 : 14;
+            const maxWaves = LOW_PERF_OPTIMIZATIONS ? 4 : 14;
             if (shockwaves.length >= maxWaves) shockwaves.shift();
             shockwaves.push({
                 x, y, radius: 8, maxRadius, color, width, life: 0.35, maxLife: 0.35
@@ -657,6 +856,8 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
         // --- 8. СОЗДАНИЕ ИГРОКА ПО ВЫБРАННОМУ КЛАССУ ---
         function createPlayer() {
             const preset = SHIP_CLASSES.find(s => s.id === selectedShipId) || SHIP_CLASSES[0];
+            const hullBonus = getMetaHullBonus();
+            const baseHp = preset.stats.hp + hullBonus;
             return {
                 classId: preset.id,
                 className: preset.name,
@@ -667,13 +868,13 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                 vy: 0,
                 radius: 16,
                 angle: 0,
-                hp: preset.stats.hp,
-                maxHp: preset.stats.hp,
+                hp: baseHp,
+                maxHp: baseHp,
                 speed: preset.stats.speed,
                 fireRate: preset.stats.fireRate,
                 fireCooldown: 0,
                 damage: preset.stats.damage,
-                critChance: preset.stats.critChance,
+                critChance: preset.stats.critChance + getMetaCritBonus(),
                 critMult: 1.5,
                 bulletSpeed: 850,
                 bulletRadius: 4.5,
@@ -684,6 +885,9 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                 drones: 0,
                 droneAngle: 0,
                 vampChance: 0,
+                activeSynergies: [],
+                overdriveTimer: 0,
+                droneShotTimer: 0.9,
                 magnetRadius: 130,
                 dashCooldown: preset.stats.dashCooldown,
                 dashTimer: 0,
@@ -691,6 +895,9 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                 dashDirX: 0,
                 dashDirY: 0,
                 dashNova: false,
+                dashLocked: false,
+                pointBlank: false,
+                noHeal: false,
                 invulnTimer: 0,
                 level: 1,
                 xp: 0,
@@ -702,6 +909,10 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
 
         function performDash() {
             if (!player || gameState !== STATE.PLAYING) return;
+            if (player.dashLocked) {
+                spawnFloatingText(player.x, player.y - 30, 'РЫВОК ЗАБЛОКИРОВАН', '#ff2a2a', 14);
+                return;
+            }
             if (player.dashTimer > 0 || player.dashActiveTimer > 0) return;
 
             let dx = 0, dy = 0;
@@ -735,11 +946,19 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             spawnParticles(player.x, player.y, player.color, 18, 90, 260, 4);
             spawnShockwave(player.x, player.y, 75, player.color, 2.5);
 
+            const hasDashSiphon = player.activeSynergies && player.activeSynergies.includes('dash_siphon');
+            if (hasDashSiphon && !player.noHeal) {
+                player.hp = Math.min(player.maxHp, player.hp + 12);
+                spawnFloatingText(player.x, player.y - 28, '+12 HP', '#00ff88', 15);
+            }
+
             if (player.dashNova) {
-                spawnShockwave(player.x, player.y, 175, '#b829ff', 4);
+                const novaR = hasDashSiphon ? 210 : 175;
+                const novaColor = hasDashSiphon ? '#ffe600' : '#b829ff';
+                spawnShockwave(player.x, player.y, novaR, novaColor, hasDashSiphon ? 5 : 4);
                 enemies.forEach(e => {
-                    if (dist(player.x, player.y, e.x, e.y) <= 175 + e.radius) {
-                        damageEnemy(e, player.damage * 1.4, '#b829ff');
+                    if (dist(player.x, player.y, e.x, e.y) <= novaR + e.radius) {
+                        damageEnemy(e, player.damage * (hasDashSiphon ? 1.7 : 1.4), novaColor);
                     }
                 });
             }
@@ -773,10 +992,17 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                 const r = Math.random();
                 if (wave === 1) typeKey = r < 0.8 ? 'rusher' : 'shooter';
                 else if (wave === 2) typeKey = r < 0.55 ? 'rusher' : (r < 0.85 ? 'shooter' : 'splitter');
-                else {
-                    if (r < 0.42) typeKey = 'rusher';
-                    else if (r < 0.68) typeKey = 'shooter';
-                    else if (r < 0.85) typeKey = 'splitter';
+                else if (wave <= 4) {
+                    if (r < 0.38) typeKey = 'rusher';
+                    else if (r < 0.62) typeKey = 'shooter';
+                    else if (r < 0.80) typeKey = 'splitter';
+                    else if (r < 0.92) typeKey = 'shielder';
+                    else typeKey = 'tank';
+                } else {
+                    if (r < 0.32) typeKey = 'rusher';
+                    else if (r < 0.52) typeKey = 'shooter';
+                    else if (r < 0.68) typeKey = 'splitter';
+                    else if (r < 0.84) typeKey = 'shielder';
                     else typeKey = 'tank';
                 }
             }
@@ -802,6 +1028,8 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                 color: base.color,
                 hp: Math.round(base.hp * scaleHp),
                 maxHp: Math.round(base.hp * scaleHp),
+                shieldAngle: 0,
+                shieldActive: typeKey === 'shielder',
                 speed: base.speed * scaleSpeed,
                 score: base.score,
                 xp: base.xp,
@@ -863,10 +1091,12 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                 if (!nearest) break;
                 visited.add(nearest);
 
+                const hasArcRicochet = player && player.activeSynergies && player.activeSynergies.includes('arc_ricochet');
+                const arcMult = hasArcRicochet ? 0.85 : 0.65;
                 lightningArcs.push({
                     x1: current.x, y1: current.y, x2: nearest.x, y2: nearest.y, life: 0.16
                 });
-                damageEnemy(nearest, damage * 0.65, '#ffe600', false);
+                damageEnemy(nearest, damage * arcMult, hasArcRicochet ? '#00f3ff' : '#ffe600', false);
                 current = nearest;
             }
         }
@@ -874,8 +1104,14 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
         function damageEnemy(enemy, amount, color = '#00f3ff', allowChain = true) {
             if (enemy.hp <= 0) return;
 
+            let dmgMult = 1;
+            if (player && player.pointBlank) {
+                const d = dist(player.x, player.y, enemy.x, enemy.y);
+                if (d <= 180) dmgMult = 2.0;
+            }
+
             const isCrit = Math.random() < (player ? player.critChance : 0.15);
-            const finalDmg = Math.round(amount * (isCrit ? (player ? player.critMult : 1.5) : 1));
+            const finalDmg = Math.round(amount * dmgMult * (isCrit ? (player ? player.critMult : 1.5) : 1));
             enemy.hp -= finalDmg;
             enemy.hitFlash = 0.08;
             totalDamageDealt += finalDmg;
@@ -884,19 +1120,54 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                 enemy.x + rand(-10, 10),
                 enemy.y - enemy.radius,
                 isCrit ? `${finalDmg}!` : `${finalDmg}`,
-                isCrit ? '#ffe600' : '#ffffff',
-                isCrit ? 19 : 14
+                isCrit ? '#ffe600' : (dmgMult > 1 ? '#ff8800' : '#ffffff'),
+                isCrit ? 19 : (dmgMult > 1 ? 16 : 14)
             );
 
             if (allowChain && player && player.chainLightning > 0) {
                 triggerChainLightning(enemy, finalDmg, player.chainLightning);
             }
 
+            // Синергия ПРОБОЙНАЯ ДУГА
+            if (allowChain && player && player.activeSynergies && player.activeSynergies.includes('pierce_arc') && player.pierce > 0) {
+                let jumps = 0;
+                let nearestList = enemies
+                    .filter(o => o !== enemy && o.hp > 0)
+                    .map(o => ({ e: o, d: dist(enemy.x, enemy.y, o.x, o.y) }))
+                    .filter(o => o.d < 200)
+                    .sort((a, b) => a.d - b.d);
+                for (const item of nearestList) {
+                    if (jumps >= 2) break;
+                    lightningArcs.push({ x1: enemy.x, y1: enemy.y, x2: item.e.x, y2: item.e.y, life: 0.14 });
+                    damageEnemy(item.e, finalDmg * 0.55, '#b829ff', false);
+                    jumps++;
+                }
+            }
+
+            if (allowChain && player && player.activeSynergies && player.activeSynergies.includes('shrapnel_nova') && Math.random() < 0.4) {
+                const blastR = 78;
+                const blastDmg = finalDmg * 0.55;
+                spawnShockwave(enemy.x, enemy.y, blastR, '#ff8800', 2.5);
+                spawnParticles(enemy.x, enemy.y, '#ff8800', 8, 50, 180, 3);
+                for (const other of enemies) {
+                    if (other !== enemy && other.hp > 0 && dist(enemy.x, enemy.y, other.x, other.y) <= blastR + other.radius) {
+                        other.hp -= Math.round(blastDmg);
+                        other.hitFlash = 0.06;
+                        totalDamageDealt += Math.round(blastDmg);
+                        if (other.hp <= 0) killEnemy(other);
+                    }
+                }
+            }
+
             if (enemy.hp <= 0) {
                 killEnemy(enemy);
             } else {
                 sound.playHit(isCrit);
-                spawnParticles(enemy.x, enemy.y, color, 4, 40, 130, 2.5);
+                const pCount = isCrit ? 7 : 4;
+                spawnParticles(enemy.x, enemy.y, color, pCount, 40, 140, isCrit ? 3.2 : 2.5);
+                if (isCrit || enemy.type === 'tank' || enemy.type === 'boss' || enemy.type === 'shielder') {
+                    triggerHitStop(enemy.type === 'boss' ? 0.05 : 0.02);
+                }
             }
         }
 
@@ -910,14 +1181,15 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             score += gainedScore;
 
             const isBoss = enemy.type === 'boss';
-            sound.playExplosion(isBoss ? 2.5 : (enemy.type === 'tank' ? 1.5 : 1));
-            triggerShake(isBoss ? 18 : 6, isBoss ? 0.45 : 0.14);
-            if (isBoss || enemy.type === 'tank') {
-                triggerHitStop(isBoss ? 0.06 : 0.025);
+            const isElite = isBoss || enemy.type === 'tank' || enemy.type === 'shielder';
+            sound.playExplosion(isBoss ? 2.5 : (isElite ? 1.6 : 1));
+            triggerShake(isBoss ? 20 : (isElite ? 10 : 6), isBoss ? 0.5 : (isElite ? 0.22 : 0.14));
+            if (isElite) {
+                triggerHitStop(isBoss ? 0.07 : 0.035);
             }
 
-            spawnParticles(enemy.x, enemy.y, enemy.color, isBoss ? 55 : 20, 70, isBoss ? 420 : 260, isBoss ? 5 : 3.5);
-            spawnShockwave(enemy.x, enemy.y, enemy.radius * 3.2, enemy.color, isBoss ? 5 : 2.5);
+            spawnParticles(enemy.x, enemy.y, enemy.color, isBoss ? 60 : (isElite ? 28 : 20), 70, isBoss ? 450 : 280, isBoss ? 5.5 : 3.5);
+            spawnShockwave(enemy.x, enemy.y, enemy.radius * 3.2, enemy.color, isBoss ? 5.5 : 2.5);
 
             if (enemy.type === 'splitter') {
                 for (let i = 0; i < 2; i++) {
@@ -925,9 +1197,13 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                 }
             }
 
-            if (player && player.vampChance > 0 && Math.random() < player.vampChance) {
-                const heal = 6;
+            if (player && !player.noHeal && player.vampChance > 0 && Math.random() < player.vampChance) {
+                const hasCrimson = player.activeSynergies && player.activeSynergies.includes('crimson_overdrive');
+                const heal = hasCrimson ? 10 : 6;
                 player.hp = Math.min(player.maxHp, player.hp + heal);
+                if (hasCrimson) {
+                    player.overdriveTimer = 3.0;
+                }
                 spawnFloatingText(player.x, player.y - 24, `+${heal} HP`, '#00ff88', 15);
             }
 
@@ -972,7 +1248,8 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
 
         // --- 11. ПРОКАЧКА И МОДУЛИ В HUD ---
         function gainXp(amount) {
-            player.xp += amount;
+            const mult = getMetaXpMult();
+            player.xp += amount * mult;
             if (player.xp >= player.xpToNext) {
                 player.xp -= player.xpToNext;
                 player.level++;
@@ -985,6 +1262,21 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             const bar = document.getElementById('hudModulesBar');
             bar.innerHTML = '';
             if (!player) return;
+
+            const activeSyns = getActiveSynergies(player);
+            activeSyns.forEach(syn => {
+                const synSlot = document.createElement('div');
+                synSlot.className = 'hud-mod-slot hud-syn-slot cyber-clip-sm';
+                synSlot.style.borderColor = syn.color;
+                synSlot.innerHTML = `
+                    <span style="font-size: 13px; font-weight: 800;">✦</span>
+                    <div class="hud-mod-tooltip cyber-clip-sm">
+                        <div style="font-family: var(--font-mono); font-size: 11px; color: ${syn.color}; font-weight: 700;">СИНЕРГИЯ: ${syn.name}</div>
+                        <div style="font-size: 11px; color: #cbd5e1; margin-top: 3px;">${syn.desc}</div>
+                    </div>
+                `;
+                bar.appendChild(synSlot);
+            });
 
             Object.entries(player.installedModules).forEach(([modId, lvl]) => {
                 const mod = UPGRADES_POOL.find(u => u.id === modId);
@@ -1010,8 +1302,21 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             setMobileControlsVisible(false);
             sound.playLevelUp();
 
-            const shuffled = [...UPGRADES_POOL].sort(() => Math.random() - 0.5);
-            const choices = shuffled.slice(0, 3);
+            // Взвешенный пул: проклятые модули появляются реже
+            const weighted = [];
+            UPGRADES_POOL.forEach(u => {
+                const weight = u.rarity === 'cursed' ? 1 : (u.rarity === 'legendary' ? 2 : (u.rarity === 'rare' ? 4 : 6));
+                for (let w = 0; w < weight; w++) weighted.push(u);
+            });
+            const shuffled = weighted.sort(() => Math.random() - 0.5);
+            const seen = new Set();
+            const choices = [];
+            for (const u of shuffled) {
+                if (seen.has(u.id)) continue;
+                seen.add(u.id);
+                choices.push(u);
+                if (choices.length >= 3) break;
+            }
 
             const container = document.getElementById('upgradeCardsContainer');
             container.innerHTML = '';
@@ -1020,21 +1325,24 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                 const currentLvl = player.installedModules[upg.id] || 0;
                 const card = document.createElement('div');
                 card.className = `upgrade-card cyber-clip-sm ${upg.rarity}`;
+                const rarityColor = upg.rarity === 'cursed' ? 'var(--neon-red)' : 'var(--neon-cyan)';
                 card.innerHTML = `
                     <div class="card-icon cyber-clip-sm">${upg.icon}</div>
-                    <div style="font-family: var(--font-mono); font-size: 11px; color: var(--neon-cyan); margin-bottom: 4px;">${upg.rarityLabel} • УР. ${currentLvl + 1}</div>
+                    <div style="font-family: var(--font-mono); font-size: 11px; color: ${rarityColor}; margin-bottom: 4px;">${upg.rarityLabel} • УР. ${currentLvl + 1}</div>
                     <div style="font-family: var(--font-display); font-size: 15px; font-weight: 800; margin-bottom: 8px;">${upg.name}</div>
                     <div style="font-size: 13px; color: #94a3b8; line-height: 1.35;">${upg.desc}</div>
                 `;
                 card.addEventListener('click', () => {
                     upg.apply(player);
                     player.installedModules[upg.id] = currentLvl + 1;
+                    const newSyns = refreshSynergies(true);
+                    if (newSyns.length > 0) awardMedal('synergyFirst');
                     updateHudModulesBar();
                     sound.playPickup(10);
                     document.getElementById('upgradeScreen').classList.add('hidden');
                     gameState = STATE.PLAYING;
                     setMobileControlsVisible(true);
-                    spawnShockwave(player.x, player.y, 160, '#ffe600', 4);
+                    spawnShockwave(player.x, player.y, 160, upg.rarity === 'cursed' ? '#ff2a2a' : '#ffe600', 4);
                 });
                 container.appendChild(card);
             });
@@ -1088,12 +1396,26 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             document.getElementById('pRunScore').textContent = score.toLocaleString('ru-RU');
             document.getElementById('pRunBest').textContent = Math.max(score, careerStats.bestScore).toLocaleString('ru-RU');
 
+            const activeSyns = getActiveSynergies(player);
             const modGrid = document.getElementById('pauseModulesGrid');
             const entries = Object.entries(player.installedModules);
             if (entries.length === 0) {
                 modGrid.innerHTML = `<div style="font-size: 12px; color: #64748b; font-family: var(--font-mono); grid-column: 1 / -1;">Модули ещё не установлены</div>`;
             } else {
                 modGrid.innerHTML = '';
+                activeSyns.forEach(syn => {
+                    const sDiv = document.createElement('div');
+                    sDiv.className = 'pause-mod-card cyber-clip-sm';
+                    sDiv.style.borderColor = syn.color;
+                    sDiv.innerHTML = `
+                        <span style="font-size: 16px; color: ${syn.color};">✦</span>
+                        <div>
+                            <div style="font-family: var(--font-mono); font-size: 10px; color: ${syn.color}; font-weight: 700;">СИНЕРГИЯ</div>
+                            <div style="font-family: var(--font-mono); font-size: 11px; color: #fff; font-weight: 700;">${syn.name}</div>
+                        </div>
+                    `;
+                    modGrid.appendChild(sDiv);
+                });
                 entries.forEach(([modId, lvl]) => {
                     const mod = UPGRADES_POOL.find(u => u.id === modId);
                     if (!mod) return;
@@ -1145,6 +1467,7 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             hudSyncTimer = 0;
 
             resetTouchSticks();
+            createMobileFullscreenButton();
             updateHudModulesBar();
             updateHUD();
             renderRadar();
@@ -1187,13 +1510,38 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             if (wave > careerStats.maxWave) {
                 careerStats.maxWave = wave;
             }
+            careerStats.totalRuns = (careerStats.totalRuns || 0) + 1;
+
+            const coresEarned = Math.max(1, Math.floor(wave * 0.6) + Math.floor(score / 80000) + Math.floor(Math.log10(score + 10) * 1.5));
+            metaProgress.cores += coresEarned;
+            careerStats.cores = metaProgress.cores;
+            saveMeta();
             saveCareer();
+
+            if (wave >= 8) awardMedal('wave8');
+            if (wave >= 12) awardMedal('wave12');
+            if (score >= 25000) awardMedal('score25k');
+            if (score >= 75000) awardMedal('score75k');
+            if (wave >= 12) awardMedal('boss3');
 
             document.getElementById('finalScore').textContent = score.toLocaleString('ru-RU');
             document.getElementById('finalWaveTime').textContent = `${wave} / ${formatTime(survivalSeconds)}`;
             document.getElementById('finalKills').textContent = kills;
             document.getElementById('finalDamage').textContent = totalDamageDealt.toLocaleString('ru-RU');
             document.getElementById('newRecordBadge').style.display = isNewRecord ? 'block' : 'none';
+
+            let coresEl = document.getElementById('finalCoresEarned');
+            if (!coresEl) {
+                const statsRow = document.querySelector('.gameover-stats');
+                if (statsRow) {
+                    const box = document.createElement('div');
+                    box.className = 'stat-box cyber-clip-sm';
+                    box.innerHTML = `<div class="stat-label">КИБЕР-ЯДРА</div><div class="stat-val" id="finalCoresEarned" style="color: var(--neon-cyan);">+0</div>`;
+                    statsRow.appendChild(box);
+                    coresEl = document.getElementById('finalCoresEarned');
+                }
+            }
+            if (coresEl) coresEl.textContent = `+${coresEarned}`;
 
             const goMods = document.getElementById('gameOverModulesGrid');
             const entries = player ? Object.entries(player.installedModules) : [];
@@ -1206,11 +1554,12 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                     if (!mod) return;
                     const div = document.createElement('div');
                     div.className = 'pause-mod-card cyber-clip-sm';
+                    const col = mod.rarity === 'cursed' ? 'var(--neon-red)' : 'var(--neon-cyan)';
                     div.innerHTML = `
                         <span style="font-size: 18px;">${mod.icon}</span>
                         <div>
                             <div style="font-family: var(--font-mono); font-size: 11px; color: #fff;">${mod.name}</div>
-                            <div style="font-family: var(--font-mono); font-size: 10px; color: var(--neon-cyan);">УР. ${lvl}</div>
+                            <div style="font-family: var(--font-mono); font-size: 10px; color: ${col};">УР. ${lvl}</div>
                         </div>
                     `;
                     goMods.appendChild(div);
@@ -1218,6 +1567,7 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             }
 
             document.getElementById('gameOverScreen').classList.remove('hidden');
+            updateCareerUI();
         }
 
         function hideAllOverlays() {
@@ -1258,6 +1608,95 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             document.getElementById('careerBestScore').textContent = careerStats.bestScore.toLocaleString('ru-RU');
             document.getElementById('careerMaxWave').textContent = careerStats.maxWave;
             document.getElementById('careerTotalKills').textContent = careerStats.totalKills.toLocaleString('ru-RU');
+            const coresEl = document.getElementById('careerCores');
+            if (coresEl) coresEl.textContent = metaProgress.cores;
+            renderMetaShop();
+            renderMedals();
+        }
+
+        const META_UNLOCK_DEFS = [
+            { id: 'hull_boost', name: 'УСИЛЕНИЕ КОРПУСА', desc: '+8 макс. HP на старте', max: 5, cost: 8, icon: '🛡️' },
+            { id: 'xp_boost', name: 'УСКОРЕНИЕ СИНТЕЗА', desc: '+6% к получаемому XP', max: 5, cost: 10, icon: '⚡' },
+            { id: 'crit_edge', name: 'КРИТ-КРОМКА', desc: '+2% шанса крита на старте', max: 5, cost: 12, icon: '💥' }
+        ];
+
+        function renderMetaShop() {
+            let shop = document.getElementById('metaShop');
+            if (!shop) {
+                const career = document.querySelector('.career-stats');
+                if (!career || !career.parentNode) return;
+                const section = document.createElement('div');
+                section.style.marginBottom = '14px';
+                section.innerHTML = `
+                    <div class="section-heading">03 // МЕТА-ПРОГРЕССИЯ (КИБЕР-ЯДРА: <span id="careerCores">${metaProgress.cores}</span>)</div>
+                    <div id="metaShop" class="meta-shop"></div>
+                    <div class="section-heading" style="margin-top:12px;">04 // МЕДАЛИ И ЦЕЛИ</div>
+                    <div id="medalsGrid" class="medals-grid"></div>
+                `;
+                career.parentNode.insertBefore(section, career.nextSibling);
+                shop = document.getElementById('metaShop');
+            }
+            const coresLabel = document.getElementById('careerCores');
+            if (coresLabel) coresLabel.textContent = metaProgress.cores;
+
+            shop.innerHTML = '';
+            META_UNLOCK_DEFS.forEach(def => {
+                const lvl = metaProgress.unlocks[def.id] || 0;
+                const atMax = lvl >= def.max;
+                const canBuy = !atMax && metaProgress.cores >= def.cost;
+                const card = document.createElement('div');
+                card.className = 'meta-card cyber-clip-sm';
+                card.innerHTML = `
+                    <div style="font-size:18px;">${def.icon}</div>
+                    <div style="flex:1;text-align:left;">
+                        <div style="font-family:var(--font-mono);font-size:11px;color:var(--neon-cyan);">${def.name} · УР.${lvl}/${def.max}</div>
+                        <div style="font-size:11px;color:#94a3b8;">${def.desc}</div>
+                    </div>
+                    <button class="toggle-btn ${canBuy ? '' : 'off'} cyber-clip-sm" style="min-width:70px;padding:4px 8px;font-size:11px;" ${atMax || !canBuy ? 'disabled' : ''}>
+                        ${atMax ? 'МАКС' : def.cost + ' ⬡'}
+                    </button>
+                `;
+                const btn = card.querySelector('button');
+                if (canBuy) {
+                    btn.addEventListener('click', () => {
+                        metaProgress.cores -= def.cost;
+                        metaProgress.unlocks[def.id] = lvl + 1;
+                        saveMeta();
+                        sound.init();
+                        sound.playLevelUp();
+                        updateCareerUI();
+                    });
+                }
+                shop.appendChild(card);
+            });
+        }
+
+        const MEDAL_DEFS = [
+            { id: 'wave8', name: 'ВОЛНА 8', desc: 'Дойти до 8-й волны' },
+            { id: 'wave12', name: 'ВОЛНА 12', desc: 'Дойти до 12-й волны' },
+            { id: 'score25k', name: '25K ОЧКОВ', desc: 'Набрать 25 000 очков' },
+            { id: 'score75k', name: '75K ОЧКОВ', desc: 'Набрать 75 000 очков' },
+            { id: 'boss3', name: 'ТРИ БОССА', desc: 'Пережить 3 босса (волна 12+)' },
+            { id: 'synergyFirst', name: 'СИНЕРГИЯ', desc: 'Активировать первую синергию' }
+        ];
+
+        function renderMedals() {
+            const grid = document.getElementById('medalsGrid');
+            if (!grid) return;
+            grid.innerHTML = '';
+            MEDAL_DEFS.forEach(m => {
+                const unlocked = !!medals[m.id];
+                const el = document.createElement('div');
+                el.className = 'medal-chip cyber-clip-sm' + (unlocked ? ' unlocked' : '');
+                el.innerHTML = `
+                    <span style="opacity:${unlocked ? 1 : 0.35};">${unlocked ? '★' : '☆'}</span>
+                    <div>
+                        <div style="font-family:var(--font-mono);font-size:10px;color:${unlocked ? 'var(--neon-yellow)' : '#64748b'};">${m.name}</div>
+                        <div style="font-size:10px;color:#94a3b8;">${m.desc}</div>
+                    </div>
+                `;
+                grid.appendChild(el);
+            });
         }
 
         function renderCodex(tab = 'modules') {
@@ -1267,12 +1706,27 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                 UPGRADES_POOL.forEach(m => {
                     const item = document.createElement('div');
                     item.className = 'codex-item cyber-clip-sm';
+                    const rarCol = m.rarity === 'cursed' ? 'var(--neon-red)' : (m.rarity === 'legendary' ? 'var(--neon-yellow)' : 'var(--neon-cyan)');
                     item.innerHTML = `
                         <div class="codex-icon">${m.icon}</div>
                         <div>
-                            <div style="font-family: var(--font-mono); font-size: 10px; color: var(--neon-cyan);">${m.rarityLabel}</div>
+                            <div style="font-family: var(--font-mono); font-size: 10px; color: ${rarCol};">${m.rarityLabel}</div>
                             <div style="font-family: var(--font-display); font-size: 13px; font-weight: 700; margin: 2px 0;">${m.name}</div>
                             <div style="font-size: 12px; color: #94a3b8;">${m.desc}</div>
+                        </div>
+                    `;
+                    grid.appendChild(item);
+                });
+                MODULE_SYNERGIES.forEach(syn => {
+                    const item = document.createElement('div');
+                    item.className = 'codex-item cyber-clip-sm';
+                    item.style.borderColor = syn.color;
+                    item.innerHTML = `
+                        <div class="codex-icon">${syn.icon}</div>
+                        <div>
+                            <div style="font-family: var(--font-mono); font-size: 10px; color: ${syn.color};">СИНЕРГИЯ • ${syn.reqText}</div>
+                            <div style="font-family: var(--font-display); font-size: 13px; font-weight: 700; margin: 2px 0;">${syn.name}</div>
+                            <div style="font-size: 12px; color: #94a3b8;">${syn.desc}</div>
                         </div>
                     `;
                     grid.appendChild(item);
@@ -1357,7 +1811,7 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                 if (de.x < 30 || de.x > width - 30) de.vx *= -1;
                 if (de.y < 30 || de.y > height - 30) de.vy *= -1;
             }
-            if (!userSettings.lowPerfMode && Math.random() < 0.22) {
+            if (!LOW_PERF_OPTIMIZATIONS && Math.random() < 0.22) {
                 const colors = ['#00f3ff', '#ff007f', '#b829ff', '#00ff88'];
                 spawnParticles(rand(0, width), rand(0, height), colors[Math.floor(Math.random() * colors.length)], 3, 20, 90, 2.5);
             }
@@ -1465,20 +1919,60 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                 if (player.trail[i].alpha <= 0) player.trail.splice(i, 1);
             }
 
+            if (player.overdriveTimer > 0) {
+                player.overdriveTimer = Math.max(0, player.overdriveTimer - dt);
+            }
+            const effFireRate = player.fireRate * (player.overdriveTimer > 0 ? 1.25 : 1.0);
+
             if (player.fireCooldown > 0) player.fireCooldown -= dt;
             const rightStickFiring = rightStick.active && Math.hypot(rightStick.dx, rightStick.dy) > 0.22;
             if ((mouse.down || rightStickFiring || userSettings.autoFire) && player.fireCooldown <= 0) {
                 shootPlayerWeapons();
-                player.fireCooldown = 1 / player.fireRate;
+                player.fireCooldown = 1 / effFireRate;
             }
 
             if (player.drones > 0) {
-                player.droneAngle += dt * 3.4;
+                const hasDroneSwarm = player.activeSynergies && player.activeSynergies.includes('drone_swarm');
+                player.droneAngle += dt * (hasDroneSwarm ? 4.8 : 3.4);
                 const orbitR = 54;
+                let fireDronePulse = false;
+                if (hasDroneSwarm) {
+                    player.droneShotTimer -= dt;
+                    if (player.droneShotTimer <= 0 && enemies.length > 0) {
+                        player.droneShotTimer = 1.15;
+                        fireDronePulse = true;
+                    }
+                }
                 for (let i = 0; i < player.drones; i++) {
                     const a = player.droneAngle + (i * Math.PI * 2) / player.drones;
                     const dx = player.x + Math.cos(a) * orbitR;
                     const dy = player.y + Math.sin(a) * orbitR;
+                    if (fireDronePulse) {
+                        let nearestE = null;
+                        let bestD = 380;
+                        for (const e of enemies) {
+                            if (e.hp > 0) {
+                                const dd = dist(dx, dy, e.x, e.y);
+                                if (dd < bestD) { bestD = dd; nearestE = e; }
+                            }
+                        }
+                        if (nearestE) {
+                            const ang = Math.atan2(nearestE.y - dy, nearestE.x - dx);
+                            bullets.push({
+                                x: dx, y: dy,
+                                vx: Math.cos(ang) * 760,
+                                vy: Math.sin(ang) * 760,
+                                radius: 3.5,
+                                damage: player.damage * 0.55,
+                                bouncesLeft: 0,
+                                pierceLeft: 0,
+                                hitIds: new Set(),
+                                life: 0.7,
+                                color: '#00ff88',
+                                trail: [{ x: dx, y: dy }]
+                            });
+                        }
+                    }
 
                     for (const e of enemies) {
                         if (dist(dx, dy, e.x, e.y) < e.radius + 9) {
@@ -1522,6 +2016,20 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                         b.bouncesLeft--;
                         b.hitIds.clear();
                         spawnParticles(b.x, b.y, b.color, 5, 40, 120, 2);
+                        if (player && player.activeSynergies && player.activeSynergies.includes('arc_ricochet')) {
+                            let targetE = null;
+                            let minD = 250;
+                            for (const e of enemies) {
+                                if (e.hp > 0) {
+                                    const dd = dist(b.x, b.y, e.x, e.y);
+                                    if (dd < minD) { minD = dd; targetE = e; }
+                                }
+                            }
+                            if (targetE) {
+                                lightningArcs.push({ x1: b.x, y1: b.y, x2: targetE.x, y2: targetE.y, life: 0.16 });
+                                damageEnemy(targetE, b.damage * 0.75, '#00f3ff', false);
+                            }
+                        }
                     } else {
                         bullets.splice(i, 1);
                         continue;
@@ -1536,10 +2044,24 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                 let removeBullet = false;
                 for (const e of enemies) {
                     if (e.hp > 0 && !b.hitIds.has(e) && dist(b.x, b.y, e.x, e.y) < e.radius + b.radius) {
+                        // Щитоносец: фронтальный щит блокирует снаряды спереди
+                        if (e.type === 'shielder' && e.shieldActive) {
+                            const toBullet = Math.atan2(b.y - e.y, b.x - e.x);
+                            let angleDiff = Math.abs(toBullet - e.shieldAngle);
+                            while (angleDiff > Math.PI) angleDiff = Math.abs(angleDiff - Math.PI * 2);
+                            if (angleDiff < 1.05) {
+                                b.hitIds.add(e);
+                                spawnParticles(b.x, b.y, '#38bdf8', 6, 30, 100, 2.2);
+                                spawnFloatingText(e.x, e.y - e.radius - 8, 'БЛОК', '#38bdf8', 12);
+                                removeBullet = true;
+                                break;
+                            }
+                        }
+
                         b.hitIds.add(e);
                         damageEnemy(e, b.damage, b.color, true);
 
-                        const pushFactor = e.type === 'boss' ? 4 : (e.type === 'tank' ? 18 : 45);
+                        const pushFactor = e.type === 'boss' ? 4 : (e.type === 'tank' || e.type === 'shielder' ? 16 : 45);
                         const bAngle = Math.atan2(b.vy, b.vx);
                         e.x += Math.cos(bAngle) * pushFactor * 0.12;
                         e.y += Math.sin(bAngle) * pushFactor * 0.12;
@@ -1595,6 +2117,30 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                             vy: Math.sin(toPlayerAngle) * 330,
                             radius: 6, damage: 14, color: '#b829ff'
                         });
+                    }
+                } else if (e.type === 'shielder') {
+                    e.shieldAngle = toPlayerAngle;
+                    e.angle = toPlayerAngle;
+                    let moveDir = 0.55;
+                    if (dToPlayer < 160) moveDir = -0.35;
+                    else if (dToPlayer > 380) moveDir = 0.9;
+                    e.vx = Math.cos(toPlayerAngle) * e.speed * moveDir;
+                    e.vy = Math.sin(toPlayerAngle) * e.speed * moveDir;
+
+                    e.shootTimer -= dt;
+                    if (e.shootTimer <= 0 && dToPlayer < 420) {
+                        e.shootTimer = rand(2.2, 3.0);
+                        sound.playEnemyShoot();
+                        for (const side of [-0.35, 0.35]) {
+                            const a = toPlayerAngle + side;
+                            enemyBullets.push({
+                                x: e.x + Math.cos(a) * e.radius,
+                                y: e.y + Math.sin(a) * e.radius,
+                                vx: Math.cos(a) * 280,
+                                vy: Math.sin(a) * 280,
+                                radius: 5.5, damage: 12, color: '#38bdf8'
+                            });
+                        }
                     }
                 } else if (e.type === 'boss') {
                     e.angle += dt * 1.5;
@@ -1687,7 +2233,7 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             updateVisualEffects(dt);
 
             hudSyncTimer += dt;
-            const hudInterval = userSettings.lowPerfMode ? 0.08 : 0.033;
+            const hudInterval = LOW_PERF_OPTIMIZATIONS ? 0.08 : 0.033;
             if (hudSyncTimer >= hudInterval) {
                 hudSyncTimer = 0;
                 updateHUD();
@@ -1736,16 +2282,21 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
 
             document.getElementById('survivalTimer').textContent = formatTime(survivalSeconds);
 
-            const dashRatio = player.dashCooldown > 0 ? 1 - (player.dashTimer / player.dashCooldown) : 1;
+            const dashRatio = player.dashLocked ? 0 : (player.dashCooldown > 0 ? 1 - (player.dashTimer / player.dashCooldown) : 1);
             document.getElementById('dashFill').style.width = `${Math.max(0, Math.min(100, dashRatio * 100))}%`;
             const dashTxt = document.getElementById('dashText');
-            dashTxt.textContent = player.dashTimer <= 0 ? 'ГОТОВ' : `${player.dashTimer.toFixed(1)}С`;
-            dashTxt.style.color = player.dashTimer <= 0 ? 'var(--neon-green)' : 'var(--neon-yellow)';
+            if (player.dashLocked) {
+                dashTxt.textContent = 'БЛОК';
+                dashTxt.style.color = 'var(--neon-red)';
+            } else {
+                dashTxt.textContent = player.dashTimer <= 0 ? 'ГОТОВ' : `${player.dashTimer.toFixed(1)}С`;
+                dashTxt.style.color = player.dashTimer <= 0 ? 'var(--neon-green)' : 'var(--neon-yellow)';
+            }
 
             const mobileDashBtn = document.getElementById('mobileDashBtn');
             if (mobileDashBtn) {
-                mobileDashBtn.classList.toggle('cooldown', player.dashTimer > 0);
-                mobileDashBtn.textContent = player.dashTimer <= 0 ? '⚡ РЫВОК' : `${player.dashTimer.toFixed(1)}С`;
+                mobileDashBtn.classList.toggle('cooldown', player.dashTimer > 0 || player.dashLocked);
+                mobileDashBtn.textContent = player.dashLocked ? '⛔ БЛОК' : (player.dashTimer <= 0 ? '⚡ РЫВОК' : `${player.dashTimer.toFixed(1)}С`);
             }
 
             document.getElementById('scoreText').textContent = score.toLocaleString('ru-RU');
@@ -1814,7 +2365,7 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             ctx.globalAlpha = 1;
             ctx.strokeStyle = color;
             ctx.lineWidth = lineWidth;
-            if (!userSettings.lowPerfMode && glow > 0) {
+            if (!LOW_PERF_OPTIMIZATIONS && glow > 0) {
                 ctx.shadowColor = color;
                 ctx.shadowBlur = glow;
             }
@@ -1826,7 +2377,7 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             ctx.save();
             ctx.strokeStyle = 'rgba(0, 243, 255, 0.065)';
             ctx.lineWidth = 1;
-            const step = userSettings.lowPerfMode ? 80 : 50;
+            const step = LOW_PERF_OPTIMIZATIONS ? 80 : 50;
             const offset = bgGridOffset % step;
 
             ctx.beginPath();
@@ -1842,7 +2393,7 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
 
             ctx.strokeStyle = 'rgba(0, 243, 255, 0.35)';
             ctx.lineWidth = 3;
-            if (!userSettings.lowPerfMode) {
+            if (!LOW_PERF_OPTIMIZATIONS) {
                 ctx.shadowColor = '#00f3ff';
                 ctx.shadowBlur = 12;
             }
@@ -1917,7 +2468,7 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                 ctx.beginPath();
                 ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
                 ctx.fillStyle = '#ffffff';
-                if (!userSettings.lowPerfMode) {
+                if (!LOW_PERF_OPTIMIZATIONS) {
                     ctx.shadowColor = b.color;
                     ctx.shadowBlur = 10;
                 }
@@ -1944,6 +2495,7 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                 if (e.shape === 'triangle') sides = 3;
                 else if (e.shape === 'diamond') sides = 4;
                 else if (e.shape === 'hexagon') sides = 6;
+                else if (e.shape === 'pentagon') sides = 5;
                 else if (e.shape === 'octagon' || e.shape === 'boss') sides = 8;
 
                 const glow = e.type === 'boss' ? 14 : 6;
@@ -1951,6 +2503,27 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
 
                 if (e.type === 'boss' || e.type === 'tank') {
                     drawPolygon(e.x, e.y, e.radius * 0.52, 4, -e.angle * 1.5, drawColor, 0.35, 2, 0);
+                }
+
+                if (e.type === 'shielder' && e.shieldActive) {
+                    ctx.save();
+                    ctx.translate(e.x, e.y);
+                    ctx.rotate(e.shieldAngle);
+                    ctx.beginPath();
+                    ctx.arc(0, 0, e.radius + 10, -1.05, 1.05);
+                    ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+                    ctx.lineWidth = 4;
+                    if (!LOW_PERF_OPTIMIZATIONS) {
+                        ctx.shadowColor = '#38bdf8';
+                        ctx.shadowBlur = 10;
+                    }
+                    ctx.stroke();
+                    ctx.beginPath();
+                    ctx.arc(0, 0, e.radius + 6, -0.9, 0.9);
+                    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                    ctx.restore();
                 }
 
                 if (e.hp < e.maxHp) {
@@ -2046,7 +2619,7 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             ctx.globalAlpha = alpha;
             ctx.strokeStyle = color;
             ctx.lineWidth = 2.6;
-            if (isMain && !userSettings.lowPerfMode) {
+            if (isMain && !LOW_PERF_OPTIMIZATIONS) {
                 ctx.shadowColor = color;
                 ctx.shadowBlur = 12;
             }
@@ -2443,32 +3016,43 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             requestAnimationFrame(gameLoop);
         }
 
+        document.addEventListener('DOMContentLoaded', () => {
+            createMobileFullscreenButton();
+            ensureFullscreenSettingRow();
+        });
+
         window.onload = () => {
+            createMobileFullscreenButton();
+            ensureFullscreenSettingRow();
             resizeCanvas();
             requestAnimationFrame(gameLoop);
         };
 
         function createMobileFullscreenButton() {
-            if (document.getElementById('mobileFullscreenBtn')) return;
-            const btn = document.createElement('button');
-            btn.id = 'mobileFullscreenBtn';
-            btn.type = 'button';
-            btn.className = 'mobile-fullscreen-btn cyber-clip-sm';
-            btn.textContent = '⛶ ЭКРАН';
+            let btn = document.getElementById('mobileFullscreenBtn');
+            if (!btn) {
+                btn = document.createElement('button');
+                btn.id = 'mobileFullscreenBtn';
+                btn.type = 'button';
+                btn.className = 'mobile-fullscreen-btn cyber-clip-sm';
+                btn.textContent = '⛶ ЭКРАН';
 
-            btn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                sound.init();
-                toggleFullscreenMode(true);
-            });
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    sound.init();
+                    toggleFullscreenMode(true);
+                });
 
-            document.addEventListener('fullscreenchange', syncFullscreenUI);
-            document.addEventListener('webkitfullscreenchange', syncFullscreenUI);
+                document.addEventListener('fullscreenchange', syncFullscreenUI);
+                document.addEventListener('webkitfullscreenchange', syncFullscreenUI);
+            }
 
             const hudTopLeft = document.querySelector('.hud-top-left');
             if (hudTopLeft && hudTopLeft.parentNode) {
-                hudTopLeft.insertAdjacentElement('afterend', btn);
-            } else {
+                if (btn.parentNode !== hudTopLeft.parentNode || btn.previousElementSibling !== hudTopLeft) {
+                    hudTopLeft.insertAdjacentElement('afterend', btn);
+                }
+            } else if (!btn.parentNode) {
                 document.body.appendChild(btn);
             }
             syncFullscreenUI();
