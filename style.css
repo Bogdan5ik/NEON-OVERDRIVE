@@ -1077,6 +1077,114 @@
             gap: 8px;
         }
 
+        /* Экран текущих улучшений (Найденые / Не найденые / Скрещенные) */
+        .current-upgrades-sections {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            max-height: 62vh;
+            overflow-y: auto;
+            padding-right: 4px;
+            margin-bottom: 16px;
+        }
+
+        .upgrades-group-block {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .upgrades-group-title {
+            font-family: var(--font-display);
+            font-size: 15px;
+            font-weight: 800;
+            letter-spacing: 1.5px;
+            padding-bottom: 5px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+        }
+
+        .upgrades-group-title.found {
+            color: var(--neon-green);
+            border-bottom-color: rgba(0, 255, 136, 0.35);
+        }
+
+        .upgrades-group-title.not-found {
+            color: #94a3b8;
+            border-bottom-color: rgba(148, 163, 184, 0.28);
+        }
+
+        .upgrades-detail-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
+            gap: 10px;
+        }
+
+        .upgrade-detail-card {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(0, 243, 255, 0.35);
+            padding: 10px 12px;
+            display: flex;
+            gap: 10px;
+            align-items: flex-start;
+        }
+
+        .upgrade-detail-card.found {
+            background: rgba(0, 243, 255, 0.07);
+            border-color: rgba(0, 255, 136, 0.45);
+        }
+
+        .upgrade-detail-card.not-found {
+            background: rgba(20, 24, 34, 0.65);
+            border-color: rgba(100, 116, 139, 0.28);
+            filter: grayscale(100%);
+            opacity: 0.56;
+        }
+
+        .upgrade-detail-card.crossed {
+            background: rgba(38, 10, 16, 0.65);
+            border-color: rgba(255, 42, 42, 0.45);
+            filter: grayscale(85%);
+            opacity: 0.62;
+            position: relative;
+        }
+
+        .upgrade-detail-card.crossed .upgrade-detail-name {
+            text-decoration: line-through;
+            color: #fca5a5;
+        }
+
+        .upgrade-detail-icon {
+            font-size: 22px;
+            min-width: 34px;
+            text-align: center;
+            flex-shrink: 0;
+        }
+
+        .upgrade-detail-meta {
+            font-family: var(--font-mono);
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.6px;
+        }
+
+        .upgrade-detail-name {
+            font-family: var(--font-display);
+            font-size: 13px;
+            font-weight: 800;
+            color: #ffffff;
+            margin: 2px 0 4px;
+        }
+
+        .upgrade-detail-desc {
+            font-size: 12px;
+            color: #cbd5e1;
+            line-height: 1.35;
+        }
+
+        .upgrade-detail-card.not-found .upgrade-detail-desc {
+            color: #94a3b8;
+        }
+
         .pause-quick-settings {
             margin-top: auto;
             padding-top: 8px;
@@ -1449,3 +1557,9 @@
             .meta-card { padding: 6px 8px; }
             .medals-grid { grid-template-columns: repeat(2, 1fr); gap: 6px; }
         }
+        .upgrade-detail-req {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: #e2e8f0;
+    margin-bottom: 4px;
+}

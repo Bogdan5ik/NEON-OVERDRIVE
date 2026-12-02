@@ -738,7 +738,7 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             }, 120);
         });
         document.addEventListener('touchmove', (e) => {
-            if (!e.target.closest('.panel, .codex-grid, .pause-grid, .pause-modules-grid')) {
+            if (!e.target.closest('.panel, .codex-grid, .pause-grid, .pause-modules-grid, .current-upgrades-sections')) {
                 e.preventDefault();
             }
         }, { passive: false });
@@ -1350,7 +1350,154 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             document.getElementById('upgradeScreen').classList.remove('hidden');
         }
 
-        // --- 12. УПРАВЛЕНИЕ ПАУЗОЙ (ESC) ---
+        // --- 12. УПРАВЛЕНИЕ ПАУЗОЙ (ESC) И ТЕКУЩИМИ УЛУЧШЕНИЯМИ ---
+        function getCrossedReason(modId, p = player) {
+            if (!p) return null;
+            if (modId === 'dash_nova' && p.dashLocked) {
+                return 'Скрещён: рывок заблокирован модулем «Ядро берсерка»';
+            }
+            if (modId === 'vampirism' && p.noHeal) {
+                return 'Скрещён: лечение и вампиризм отключены';
+            }
+            return null;
+        }
+
+        function openCurrentUpgradesScreen() {
+            if (!player) return;
+            populateCurrentUpgradesScreen();
+            document.getElementById('pauseScreen').classList.add('hidden');
+            document.getElementById('currentUpgradesScreen').classList.remove('hidden');
+        }
+
+        function closeCurrentUpgradesScreen() {
+            document.getElementById('currentUpgradesScreen').classList.add('hidden');
+            if (gameState === STATE.PAUSED) {
+                populatePauseScreen();
+                document.getElementById('pauseScreen').classList.remove('hidden');
+            }
+        }
+
+        function populateCurrentUpgradesScreen() {
+    if (!player) return;
+    const installed = player.installedModules || {};
+    const foundListEl = document.getElementById('foundUpgradesList');
+    const notFoundListEl = document.getElementById('notFoundUpgradesList');
+    const countEl = document.getElementById('currentUpgradesCount');
+
+    const activeSyns = getActiveSynergies(player);
+    const activeSynIds = new Set(activeSyns.map(s => s.id));
+    const inactiveSyns = MODULE_SYNERGIES.filter(syn => !activeSynIds.has(syn.id));
+
+    const foundMods = [];
+    const activeNotFoundMods = [];
+    const crossedMods = [];
+
+    UPGRADES_POOL.forEach(mod => {
+        const lvl = installed[mod.id] || 0;
+        if (lvl > 0) {
+            foundMods.push({ mod, lvl });
+        } else {
+            const crossedReason = getCrossedReason(mod.id, player);
+            if (crossedReason) {
+                crossedMods.push({ mod, crossedReason });
+            } else {
+                activeNotFoundMods.push({ mod });
+            }
+        }
+    });
+
+    const totalFoundCount = foundMods.length + activeSyns.length;
+    const totalAllCount = UPGRADES_POOL.length + MODULE_SYNERGIES.length;
+    if (countEl) {
+        countEl.textContent = `НАЙДЕНО: ${totalFoundCount} / ${totalAllCount}`;
+    }
+
+    if (foundListEl) {
+        foundListEl.innerHTML = '';
+        activeSyns.forEach(syn => {
+            const synCard = document.createElement('div');
+            synCard.className = 'upgrade-detail-card found cyber-clip-sm';
+            synCard.style.borderColor = syn.color;
+            synCard.innerHTML = `
+                <div class="upgrade-detail-icon">${syn.icon}</div>
+                <div>
+                    <div class="upgrade-detail-meta" style="color: ${syn.color};">★ АКТИВНАЯ СИНЕРГИЯ</div>
+                    <div class="upgrade-detail-name">${syn.name}</div>
+                    <div class="upgrade-detail-req">Условие: ${syn.reqText}</div>
+                    <div class="upgrade-detail-desc">${syn.desc}</div>
+                </div>
+            `;
+            foundListEl.appendChild(synCard);
+        });
+
+        if (foundMods.length === 0 && activeSyns.length === 0) {
+            foundListEl.innerHTML = `<div style="font-size: 12px; color: #64748b; font-family: var(--font-mono);">Улучшения и синергии ещё не найдены</div>`;
+        } else {
+            foundMods.forEach(({ mod, lvl }) => {
+                const rarCol = mod.rarity === 'cursed'
+                    ? 'var(--neon-red)'
+                    : (mod.rarity === 'legendary' ? 'var(--neon-yellow)' : 'var(--neon-cyan)');
+                const card = document.createElement('div');
+                card.className = 'upgrade-detail-card found cyber-clip-sm';
+                card.innerHTML = `
+                    <div class="upgrade-detail-icon">${mod.icon}</div>
+                    <div>
+                        <div class="upgrade-detail-meta" style="color: ${rarCol};">${mod.rarityLabel} • УР. ${lvl}</div>
+                        <div class="upgrade-detail-name">${mod.name}</div>
+                        <div class="upgrade-detail-desc">${mod.desc}</div>
+                    </div>
+                `;
+                foundListEl.appendChild(card);
+            });
+        }
+    }
+
+    if (notFoundListEl) {
+        notFoundListEl.innerHTML = '';
+
+        const orderedNotFound = [
+            ...activeNotFoundMods.map(item => ({ kind: 'mod', ...item, isCrossed: false })),
+            ...inactiveSyns.map(syn => ({ kind: 'synergy', syn, isCrossed: false })),
+            ...crossedMods.map(item => ({ kind: 'mod', ...item, isCrossed: true }))
+        ];
+
+        if (orderedNotFound.length === 0) {
+            notFoundListEl.innerHTML = `<div style="font-size: 12px; color: #64748b; font-family: var(--font-mono);">Все модули и синергии уже найдены</div>`;
+        } else {
+            orderedNotFound.forEach(entry => {
+                if (entry.kind === 'synergy') {
+                    const { syn } = entry;
+                    const card = document.createElement('div');
+                    card.className = 'upgrade-detail-card not-found cyber-clip-sm';
+                    card.innerHTML = `
+                        <div class="upgrade-detail-icon">${syn.icon}</div>
+                        <div>
+                            <div class="upgrade-detail-meta" style="color: #94a3b8;">СИНЕРГИЯ • НЕ НАЙДЕНА</div>
+                            <div class="upgrade-detail-name">${syn.name}</div>
+                            <div class="upgrade-detail-req">Нужно: ${syn.reqText}</div>
+                            <div class="upgrade-detail-desc">${syn.desc}</div>
+                        </div>
+                    `;
+                    notFoundListEl.appendChild(card);
+                } else {
+                    const { mod, isCrossed, crossedReason } = entry;
+                    const card = document.createElement('div');
+                    card.className = `upgrade-detail-card ${isCrossed ? 'crossed' : 'not-found'} cyber-clip-sm`;
+                    card.innerHTML = `
+                        <div class="upgrade-detail-icon">${mod.icon}</div>
+                        <div>
+                            <div class="upgrade-detail-meta" style="color: ${isCrossed ? 'var(--neon-red)' : '#94a3b8'};">${isCrossed ? '✕ СКРЕЩЕН' : 'НЕ НАЙДЕН'}</div>
+                            <div class="upgrade-detail-name">${mod.name}</div>
+                            <div class="upgrade-detail-desc">${isCrossed ? `${crossedReason}. ${mod.desc}` : mod.desc}</div>
+                        </div>
+                    `;
+                    notFoundListEl.appendChild(card);
+                }
+            });
+        }
+    }
+}
+
         function togglePause() {
             if (gameState === STATE.PLAYING) {
                 gameState = STATE.PAUSED;
@@ -1366,6 +1513,7 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
 
         function resumeGame() {
             if (gameState !== STATE.PAUSED) return;
+            document.getElementById('currentUpgradesScreen').classList.add('hidden');
             document.getElementById('pauseScreen').classList.add('hidden');
             gameState = STATE.PLAYING;
             setMobileControlsVisible(true);
@@ -1571,7 +1719,7 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
         }
 
         function hideAllOverlays() {
-            ['startScreen', 'codexScreen', 'settingsScreen', 'pauseScreen', 'upgradeScreen', 'gameOverScreen']
+            ['startScreen', 'codexScreen', 'settingsScreen', 'pauseScreen', 'currentUpgradesScreen', 'upgradeScreen', 'gameOverScreen']
                 .forEach(id => document.getElementById(id).classList.add('hidden'));
         }
 
@@ -2795,7 +2943,9 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
 
             if (e.code === 'Escape') {
                 e.preventDefault();
-                if (gameState === STATE.PLAYING || gameState === STATE.PAUSED) {
+                if (!document.getElementById('currentUpgradesScreen').classList.contains('hidden')) {
+                    closeCurrentUpgradesScreen();
+                } else if (gameState === STATE.PLAYING || gameState === STATE.PAUSED) {
                     togglePause();
                 } else if (!document.getElementById('codexScreen').classList.contains('hidden') ||
                            !document.getElementById('settingsScreen').classList.contains('hidden')) {
@@ -3006,6 +3156,8 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
 
         document.getElementById('resumeBtn').addEventListener('click', resumeGame);
         document.getElementById('pauseRestartBtn').addEventListener('click', startGame);
+        document.getElementById('pauseCurrentUpgradesBtn').addEventListener('click', openCurrentUpgradesScreen);
+        document.getElementById('closeCurrentUpgradesBtn').addEventListener('click', closeCurrentUpgradesScreen);
         document.getElementById('pauseMainMenuBtn').addEventListener('click', returnToMainMenu);
 
         document.getElementById('restartBtn').addEventListener('click', startGame);

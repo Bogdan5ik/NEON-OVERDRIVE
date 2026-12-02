@@ -301,7 +301,37 @@
             <div class="menu-actions">
                 <button class="neon-btn cyber-clip-sm" id="resumeBtn">▶ ПРОДОЛЖИТЬ [ESC]</button>
                 <button class="neon-btn secondary cyber-clip-sm" id="pauseRestartBtn">↻ ПЕРЕЗАПУСТИТЬ</button>
+                <button class="neon-btn secondary cyber-clip-sm" id="pauseCurrentUpgradesBtn">★ ТЕКУЩИЕ УЛУЧШЕНИЯ</button>
                 <button class="neon-btn danger cyber-clip-sm" id="pauseMainMenuBtn">⌂ В ГЛАВНОЕ МЕНЮ</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= ОКНО: ТЕКУЩИЕ УЛУЧШЕНИЯ (ИЗ ПАУЗЫ) ================= -->
+    <div class="overlay-screen hidden" id="currentUpgradesScreen">
+        <div class="panel pause-panel cyber-clip" style="max-width: 980px;">
+            <div class="pause-header">
+                <div>
+                    <div class="pause-title">ТЕКУЩИЕ УЛУЧШЕНИЯ</div>
+                    <div style="font-family: var(--font-mono); font-size: 12px; color: #94a3b8;">ПОДРОБНАЯ СВОДКА МОДУЛЕЙ ТЕКУЩЕГО ЗАБЕГА</div>
+                </div>
+                <div style="font-family: var(--font-mono); font-size: 13px; color: var(--neon-cyan);" id="currentUpgradesCount">НАЙДЕНО: 0</div>
+            </div>
+
+            <div class="current-upgrades-sections">
+                <div class="upgrades-group-block">
+                    <div class="upgrades-group-title found">Найденые:</div>
+                    <div class="upgrades-detail-grid" id="foundUpgradesList"></div>
+                </div>
+
+                <div class="upgrades-group-block">
+                    <div class="upgrades-group-title not-found">Не найденые:</div>
+                    <div class="upgrades-detail-grid" id="notFoundUpgradesList"></div>
+                </div>
+            </div>
+
+            <div class="menu-actions">
+                <button class="neon-btn secondary cyber-clip-sm" id="closeCurrentUpgradesBtn">← НАЗАД В ПАУЗУ</button>
             </div>
         </div>
     </div>
