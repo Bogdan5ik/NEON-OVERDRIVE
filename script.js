@@ -469,10 +469,27 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             return Math.max(0.64, Math.min(0.75, baseScale * 1.15));
         }
 
+        function requestMobileFullscreen() {
+            if (!isTouchDevice) return;
+            const docEl = document.documentElement;
+            const isFs = document.fullscreenElement || document.webkitFullscreenElement;
+            if (!isFs) {
+                const req = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
+                if (req) {
+                    req.call(docEl).catch(() => {});
+                }
+            }
+            if (screen.orientation && screen.orientation.lock) {
+                screen.orientation.lock('landscape').catch(() => {});
+            }
+            window.scrollTo(0, 1);
+        }
+
         function resizeCanvas() {
+            const vv = window.visualViewport;
             const rect = canvas.getBoundingClientRect();
-            viewWidth = Math.max(1, Math.round(rect.width || window.innerWidth));
-            viewHeight = Math.max(1, Math.round(rect.height || window.innerHeight));
+            viewWidth = Math.max(1, Math.round((vv && vv.width) || rect.width || window.innerWidth));
+            viewHeight = Math.max(1, Math.round((vv && vv.height) || rect.height || window.innerHeight));
             arenaZoom = computeArenaZoom(viewWidth, viewHeight);
             width = Math.round(viewWidth / arenaZoom);
             height = Math.round(viewHeight / arenaZoom);
@@ -482,11 +499,24 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             canvas.width = Math.floor(viewWidth * dpr);
             canvas.height = Math.floor(viewHeight * dpr);
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            if (isTouchDevice) window.scrollTo(0, 0);
         }
         window.addEventListener('resize', resizeCanvas);
+        if (window.visualViewport) {
+            window.visualViewport.addEventListener('resize', resizeCanvas);
+            window.visualViewport.addEventListener('scroll', () => window.scrollTo(0, 0));
+        }
         window.addEventListener('orientationchange', () => {
-            setTimeout(resizeCanvas, 120);
+            setTimeout(() => {
+                resizeCanvas();
+                window.scrollTo(0, 0);
+            }, 120);
         });
+        document.addEventListener('touchmove', (e) => {
+            if (!e.target.closest('.panel, .codex-grid, .pause-grid, .pause-modules-grid')) {
+                e.preventDefault();
+            }
+        }, { passive: false });
         applyPerfModeClass();
         resizeCanvas();
 
@@ -1066,6 +1096,7 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
 
         function startGame() {
             sound.init();
+            requestMobileFullscreen();
             resizeCanvas();
             player = createPlayer();
             bullets = [];
