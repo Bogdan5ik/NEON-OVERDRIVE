@@ -35,6 +35,26 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             document.body.classList.toggle('low-perf', !!userSettings.lowPerfMode);
         }
 
+        // --- ОПРЕДЕЛЕНИЕ МОБИЛЬНОГО / СЕНСОРНОГО УСТРОЙСТВА ---
+        let isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || window.matchMedia('(pointer: coarse)').matches;
+        function updateTouchClass() {
+            const prevTouch = isTouchDevice;
+            if (('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || window.matchMedia('(pointer: coarse)').matches) {
+                isTouchDevice = true;
+            }
+            document.body.classList.toggle('touch-device', isTouchDevice);
+            if (prevTouch !== isTouchDevice && typeof resizeCanvas === 'function') {
+                resizeCanvas();
+            }
+        }
+        updateTouchClass();
+        window.addEventListener('touchstart', () => {
+            if (!isTouchDevice) {
+                isTouchDevice = true;
+                updateTouchClass();
+            }
+        }, { passive: true, once: true });
+
         // --- 2. СИНТЕЗАТОР ЗВУКОВ (WEB AUDIO API) ---
         class SoundEngine {
             constructor() {
@@ -434,20 +454,39 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
         const radarCanvas = document.getElementById('radarCanvas');
         const radarCtx = radarCanvas.getContext('2d');
 
-        let width = window.innerWidth;
-        let height = window.innerHeight;
+        let viewWidth = window.innerWidth;
+        let viewHeight = window.innerHeight;
+        let arenaZoom = 1.0;
+        let width = viewWidth;
+        let height = viewHeight;
         let dpr = 1;
 
+        function computeArenaZoom(vw, vh) {
+            const isMobileScreen = isTouchDevice || vw <= 960 || vh <= 540;
+            if (!isMobileScreen) return 1.0;
+            // На телефонах отдаляем камеру (~0.64 - 0.75), чтобы арена стала просторнее и враги были видны заранее
+            const baseScale = Math.min(vw / 1280, vh / 720);
+            return Math.max(0.64, Math.min(0.75, baseScale * 1.15));
+        }
+
         function resizeCanvas() {
-            width = window.innerWidth;
-            height = window.innerHeight;
+            const rect = canvas.getBoundingClientRect();
+            viewWidth = Math.max(1, Math.round(rect.width || window.innerWidth));
+            viewHeight = Math.max(1, Math.round(rect.height || window.innerHeight));
+            arenaZoom = computeArenaZoom(viewWidth, viewHeight);
+            width = Math.round(viewWidth / arenaZoom);
+            height = Math.round(viewHeight / arenaZoom);
+
             const maxDpr = userSettings.lowPerfMode ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
             dpr = Math.max(1, maxDpr);
-            canvas.width = Math.floor(width * dpr);
-            canvas.height = Math.floor(height * dpr);
+            canvas.width = Math.floor(viewWidth * dpr);
+            canvas.height = Math.floor(viewHeight * dpr);
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         }
         window.addEventListener('resize', resizeCanvas);
+        window.addEventListener('orientationchange', () => {
+            setTimeout(resizeCanvas, 120);
+        });
         applyPerfModeClass();
         resizeCanvas();
 
@@ -463,6 +502,10 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
         let gameState = STATE.MENU;
         const keys = {};
         const mouse = { x: width / 2, y: height / 2, down: false };
+
+        // Состояние виртуальных джойстиков
+        const leftStick = { active: false, touchId: null, dx: 0, dy: 0 };
+        const rightStick = { active: false, touchId: null, dx: 0, dy: 0, angle: 0 };
 
         let shakeTime = 0;
         let shakeIntensity = 0;
@@ -606,10 +649,15 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             if (player.dashTimer > 0 || player.dashActiveTimer > 0) return;
 
             let dx = 0, dy = 0;
-            if (keys['KeyW'] || keys['ArrowUp']) dy -= 1;
-            if (keys['KeyS'] || keys['ArrowDown']) dy += 1;
-            if (keys['KeyA'] || keys['ArrowLeft']) dx -= 1;
-            if (keys['KeyD'] || keys['ArrowRight']) dx += 1;
+            if (leftStick.active && (Math.abs(leftStick.dx) > 0.1 || Math.abs(leftStick.dy) > 0.1)) {
+                dx = leftStick.dx;
+                dy = leftStick.dy;
+            } else {
+                if (keys['KeyW'] || keys['ArrowUp']) dy -= 1;
+                if (keys['KeyS'] || keys['ArrowDown']) dy += 1;
+                if (keys['KeyA'] || keys['ArrowLeft']) dx -= 1;
+                if (keys['KeyD'] || keys['ArrowRight']) dx += 1;
+            }
 
             if (dx === 0 && dy === 0) {
                 dx = Math.cos(player.angle);
@@ -902,6 +950,8 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
         function openUpgradeMenu() {
             gameState = STATE.UPGRADE;
             mouse.down = false;
+            resetTouchSticks();
+            setMobileControlsVisible(false);
             sound.playLevelUp();
 
             const shuffled = [...UPGRADES_POOL].sort(() => Math.random() - 0.5);
@@ -927,6 +977,7 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                     sound.playPickup(10);
                     document.getElementById('upgradeScreen').classList.add('hidden');
                     gameState = STATE.PLAYING;
+                    setMobileControlsVisible(true);
                     spawnShockwave(player.x, player.y, 160, '#ffe600', 4);
                 });
                 container.appendChild(card);
@@ -940,6 +991,8 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             if (gameState === STATE.PLAYING) {
                 gameState = STATE.PAUSED;
                 mouse.down = false;
+                resetTouchSticks();
+                setMobileControlsVisible(false);
                 populatePauseScreen();
                 document.getElementById('pauseScreen').classList.remove('hidden');
             } else if (gameState === STATE.PAUSED) {
@@ -951,6 +1004,7 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             if (gameState !== STATE.PAUSED) return;
             document.getElementById('pauseScreen').classList.add('hidden');
             gameState = STATE.PLAYING;
+            setMobileControlsVisible(true);
             lastTime = performance.now();
         }
 
@@ -1004,6 +1058,12 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
         }
 
         // --- 13. ЗАПУСК, ЗАВЕРШЕНИЕ И ВОЗВРАТ В ГЛАВНОЕ МЕНЮ ---
+        function setMobileControlsVisible(visible) {
+            const mc = document.getElementById('mobileControls');
+            if (!mc) return;
+            mc.classList.toggle('active', !!visible);
+        }
+
         function startGame() {
             sound.init();
             resizeCanvas();
@@ -1026,6 +1086,7 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             comboTimer = 0;
             hudSyncTimer = 0;
 
+            resetTouchSticks();
             updateHudModulesBar();
             updateHUD();
             renderRadar();
@@ -1034,6 +1095,7 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
 
             hideAllOverlays();
             document.getElementById('hud').classList.add('visible');
+            setMobileControlsVisible(true);
 
             gameState = STATE.PLAYING;
             lastTime = performance.now();
@@ -1043,6 +1105,8 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
         function returnToMainMenu() {
             saveCareer();
             hideAllOverlays();
+            resetTouchSticks();
+            setMobileControlsVisible(false);
             document.getElementById('hud').classList.remove('visible');
             updateCareerUI();
             initDemoArena();
@@ -1053,6 +1117,8 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
         function endGame() {
             gameState = STATE.GAMEOVER;
             mouse.down = false;
+            resetTouchSticks();
+            setMobileControlsVisible(false);
             document.getElementById('hud').classList.remove('visible');
 
             let isNewRecord = false;
@@ -1283,7 +1349,14 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                 }
             }
 
-            player.angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+            if (rightStick.active && (Math.abs(rightStick.dx) > 0.12 || Math.abs(rightStick.dy) > 0.12)) {
+                player.angle = rightStick.angle;
+            } else if (isTouchDevice && leftStick.active && (Math.abs(leftStick.dx) > 0.12 || Math.abs(leftStick.dy) > 0.12)) {
+                player.angle = Math.atan2(leftStick.dy, leftStick.dx);
+            } else if (!isTouchDevice) {
+                player.angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+            }
+
             if (player.invulnTimer > 0) player.invulnTimer -= dt;
             if (player.dashTimer > 0) player.dashTimer = Math.max(0, player.dashTimer - dt);
 
@@ -1299,14 +1372,19 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
                 }
             } else {
                 let ix = 0, iy = 0;
-                if (keys['KeyW'] || keys['ArrowUp']) iy -= 1;
-                if (keys['KeyS'] || keys['ArrowDown']) iy += 1;
-                if (keys['KeyA'] || keys['ArrowLeft']) ix -= 1;
-                if (keys['KeyD'] || keys['ArrowRight']) ix += 1;
+                if (leftStick.active) {
+                    ix = leftStick.dx;
+                    iy = leftStick.dy;
+                } else {
+                    if (keys['KeyW'] || keys['ArrowUp']) iy -= 1;
+                    if (keys['KeyS'] || keys['ArrowDown']) iy += 1;
+                    if (keys['KeyA'] || keys['ArrowLeft']) ix -= 1;
+                    if (keys['KeyD'] || keys['ArrowRight']) ix += 1;
 
-                if (ix !== 0 || iy !== 0) {
-                    const len = Math.hypot(ix, iy);
-                    ix /= len; iy /= len;
+                    if (ix !== 0 || iy !== 0) {
+                        const len = Math.hypot(ix, iy);
+                        ix /= len; iy /= len;
+                    }
                 }
 
                 const targetVx = ix * player.speed;
@@ -1328,7 +1406,8 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             }
 
             if (player.fireCooldown > 0) player.fireCooldown -= dt;
-            if ((mouse.down || userSettings.autoFire) && player.fireCooldown <= 0) {
+            const rightStickFiring = rightStick.active && Math.hypot(rightStick.dx, rightStick.dy) > 0.22;
+            if ((mouse.down || rightStickFiring || userSettings.autoFire) && player.fireCooldown <= 0) {
                 shootPlayerWeapons();
                 player.fireCooldown = 1 / player.fireRate;
             }
@@ -1603,6 +1682,12 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             dashTxt.textContent = player.dashTimer <= 0 ? 'ГОТОВ' : `${player.dashTimer.toFixed(1)}С`;
             dashTxt.style.color = player.dashTimer <= 0 ? 'var(--neon-green)' : 'var(--neon-yellow)';
 
+            const mobileDashBtn = document.getElementById('mobileDashBtn');
+            if (mobileDashBtn) {
+                mobileDashBtn.classList.toggle('cooldown', player.dashTimer > 0);
+                mobileDashBtn.textContent = player.dashTimer <= 0 ? '⚡ РЫВОК' : `${player.dashTimer.toFixed(1)}С`;
+            }
+
             document.getElementById('scoreText').textContent = score.toLocaleString('ru-RU');
             document.getElementById('comboText').textContent = `x${combo.toFixed(1)}`;
             document.getElementById('comboTimerFill').style.width = `${Math.max(0, (comboTimer / MAX_COMBO_TIME) * 100)}%`;
@@ -1707,9 +1792,10 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
 
         function render() {
             ctx.fillStyle = '#05060c';
-            ctx.fillRect(0, 0, width, height);
+            ctx.fillRect(0, 0, viewWidth, viewHeight);
 
             ctx.save();
+            ctx.scale(arenaZoom, arenaZoom);
             if (shakeTime > 0 && shakeIntensity > 0) {
                 ctx.translate(rand(-shakeIntensity, shakeIntensity), rand(-shakeIntensity, shakeIntensity));
             }
@@ -1782,11 +1868,11 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             for (const eb of enemyBullets) {
                 ctx.save();
                 ctx.beginPath();
-                ctx.arc(eb.x, eb.y, eb.radius, 0, Math.PI * 2);
+                ctx.arc(eb.x, eb.y, eb.radius * (arenaZoom < 1 ? 1.15 : 1), 0, Math.PI * 2);
                 ctx.fillStyle = eb.color;
                 ctx.fill();
                 ctx.beginPath();
-                ctx.arc(eb.x, eb.y, eb.radius * 0.45, 0, Math.PI * 2);
+                ctx.arc(eb.x, eb.y, eb.radius * 0.5, 0, Math.PI * 2);
                 ctx.fillStyle = '#ffffff';
                 ctx.fill();
                 ctx.restore();
@@ -1916,7 +2002,150 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
             ctx.restore();
         }
 
-        // --- 18. ОБРАБОТЧИКИ СОБЫТИЙ ---
+        // --- 18. СЕНСОРНЫЕ ДЖОЙСТИКИ (ЛЕВЫЙ - ХОДЬБА, ПРАВЫЙ - ПРИЦЕЛ И ОГОНЬ) ---
+        const leftStickZone = document.getElementById('leftStickZone');
+        const leftStickBase = document.getElementById('leftStickBase');
+        const leftStickKnob = document.getElementById('leftStickKnob');
+
+        const rightStickZone = document.getElementById('rightStickZone');
+        const rightStickBase = document.getElementById('rightStickBase');
+        const rightStickKnob = document.getElementById('rightStickKnob');
+
+        function updateStickVisual(baseEl, knobEl, stickObj, clientX, clientY) {
+            const rect = baseEl.getBoundingClientRect();
+            const cx = rect.left + rect.width / 2;
+            const cy = rect.top + rect.height / 2;
+            const maxRadius = rect.width * 0.42;
+
+            const rawDx = clientX - cx;
+            const rawDy = clientY - cy;
+            const distance = Math.hypot(rawDx, rawDy);
+            const clampedDist = Math.min(distance, maxRadius);
+            const angle = Math.atan2(rawDy, rawDx);
+
+            const knobX = Math.cos(angle) * clampedDist;
+            const knobY = Math.sin(angle) * clampedDist;
+
+            knobEl.style.transform = `translate3d(${knobX}px, ${knobY}px, 0)`;
+
+            const norm = maxRadius > 0 ? clampedDist / maxRadius : 0;
+            stickObj.dx = Math.cos(angle) * norm;
+            stickObj.dy = Math.sin(angle) * norm;
+            stickObj.angle = angle;
+        }
+
+        function resetTouchSticks() {
+            leftStick.active = false;
+            leftStick.touchId = null;
+            leftStick.dx = 0;
+            leftStick.dy = 0;
+            if (leftStickBase) leftStickBase.classList.remove('active');
+            if (leftStickKnob) leftStickKnob.style.transform = 'translate3d(0, 0, 0)';
+
+            rightStick.active = false;
+            rightStick.touchId = null;
+            rightStick.dx = 0;
+            rightStick.dy = 0;
+            if (rightStickBase) rightStickBase.classList.remove('active');
+            if (rightStickKnob) rightStickKnob.style.transform = 'translate3d(0, 0, 0)';
+        }
+
+        leftStickZone.addEventListener('touchstart', (e) => {
+            if (gameState !== STATE.PLAYING) return;
+            e.preventDefault();
+            sound.init();
+            for (const t of e.changedTouches) {
+                if (leftStick.touchId === null) {
+                    leftStick.touchId = t.identifier;
+                    leftStick.active = true;
+                    leftStickBase.classList.add('active');
+                    updateStickVisual(leftStickBase, leftStickKnob, leftStick, t.clientX, t.clientY);
+                    break;
+                }
+            }
+        }, { passive: false });
+
+        leftStickZone.addEventListener('touchmove', (e) => {
+            if (!leftStick.active) return;
+            e.preventDefault();
+            for (const t of e.changedTouches) {
+                if (t.identifier === leftStick.touchId) {
+                    updateStickVisual(leftStickBase, leftStickKnob, leftStick, t.clientX, t.clientY);
+                    break;
+                }
+            }
+        }, { passive: false });
+
+        function endLeftTouch(e) {
+            for (const t of e.changedTouches) {
+                if (t.identifier === leftStick.touchId) {
+                    leftStick.active = false;
+                    leftStick.touchId = null;
+                    leftStick.dx = 0;
+                    leftStick.dy = 0;
+                    leftStickBase.classList.remove('active');
+                    leftStickKnob.style.transform = 'translate3d(0, 0, 0)';
+                    break;
+                }
+            }
+        }
+        leftStickZone.addEventListener('touchend', endLeftTouch);
+        leftStickZone.addEventListener('touchcancel', endLeftTouch);
+
+        rightStickZone.addEventListener('touchstart', (e) => {
+            if (gameState !== STATE.PLAYING) return;
+            e.preventDefault();
+            sound.init();
+            for (const t of e.changedTouches) {
+                if (rightStick.touchId === null) {
+                    rightStick.touchId = t.identifier;
+                    rightStick.active = true;
+                    rightStickBase.classList.add('active');
+                    updateStickVisual(rightStickBase, rightStickKnob, rightStick, t.clientX, t.clientY);
+                    break;
+                }
+            }
+        }, { passive: false });
+
+        rightStickZone.addEventListener('touchmove', (e) => {
+            if (!rightStick.active) return;
+            e.preventDefault();
+            for (const t of e.changedTouches) {
+                if (t.identifier === rightStick.touchId) {
+                    updateStickVisual(rightStickBase, rightStickKnob, rightStick, t.clientX, t.clientY);
+                    break;
+                }
+            }
+        }, { passive: false });
+
+        function endRightTouch(e) {
+            for (const t of e.changedTouches) {
+                if (t.identifier === rightStick.touchId) {
+                    rightStick.active = false;
+                    rightStick.touchId = null;
+                    rightStick.dx = 0;
+                    rightStick.dy = 0;
+                    rightStickBase.classList.remove('active');
+                    rightStickKnob.style.transform = 'translate3d(0, 0, 0)';
+                    break;
+                }
+            }
+        }
+        rightStickZone.addEventListener('touchend', endRightTouch);
+        rightStickZone.addEventListener('touchcancel', endRightTouch);
+
+        const mobileDashBtn = document.getElementById('mobileDashBtn');
+        mobileDashBtn.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            sound.init();
+            performDash();
+        }, { passive: false });
+        mobileDashBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            performDash();
+        });
+
+        // --- 19. ОБРАБОТЧИКИ СОБЫТИЙ ПК ---
         window.addEventListener('keydown', (e) => {
             keys[e.code] = true;
 
@@ -1948,11 +2177,12 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
         });
 
         window.addEventListener('mousemove', (e) => {
-            mouse.x = e.clientX;
-            mouse.y = e.clientY;
+            mouse.x = e.clientX / arenaZoom;
+            mouse.y = e.clientY / arenaZoom;
         });
 
         window.addEventListener('mousedown', (e) => {
+            if (isTouchDevice) return;
             if (e.button === 0) mouse.down = true;
             if (e.button === 2 && gameState === STATE.PLAYING) performDash();
         });
@@ -2082,5 +2312,6 @@ const SETTINGS_KEY = 'neon_overdrive_settings_v2';
         }
 
         window.onload = () => {
+            resizeCanvas();
             requestAnimationFrame(gameLoop);
         };

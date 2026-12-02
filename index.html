@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>Neon Overdrive — играть бесплатно онлайн в браузере</title>
     <link rel="stylesheet" href="style.css">
     <link rel="canonical" href="https://bogdan5ik.github.io/NEON-OVERDRIVE/">
@@ -38,10 +38,35 @@
         <h1>Neon Overdrive — играть бесплатно в браузерный киберпанк арена-шутер</h1>
         <p>Играйте в Neon Overdrive бесплатно онлайн без установки и регистрации. Выбирайте класс боевого корабля, прокачивайте кибер-модули, используйте фазовый рывок, сражайтесь с боссами и бейте рекорды по волнам и очкам.</p>
     </section>
+
+    <!-- Заглушка при портретной ориентации на телефоне -->
+    <div id="rotateOverlay">
+        <div class="rotate-box cyber-clip">
+            <div class="rotate-phone-icon">📱</div>
+            <div class="rotate-title">ПОВЕРНИТЕ ЭКРАН НАЛЕВО</div>
+            <div class="rotate-sub">ДЛЯ ИГРЫ НУЖЕН ГОРИЗОНТАЛЬНЫЙ РЕЖИМ</div>
+        </div>
+    </div>
+
     <div class="vignette"></div>
     <div class="scanlines"></div>
 
     <canvas id="gameCanvas"></canvas>
+
+    <!-- Мобильное сенсорное управление (два стика + рывок) -->
+    <div id="mobileControls">
+        <div id="leftStickZone" class="stick-zone left">
+            <div id="leftStickBase" class="stick-base">
+                <div id="leftStickKnob" class="stick-knob"></div>
+            </div>
+        </div>
+        <div id="rightStickZone" class="stick-zone right">
+            <div id="rightStickBase" class="stick-base">
+                <div id="rightStickKnob" class="stick-knob"></div>
+            </div>
+        </div>
+        <button id="mobileDashBtn" class="mobile-dash-btn cyber-clip-sm" type="button">⚡ РЫВОК</button>
+    </div>
 
     <div id="hud">
         <div class="hud-top">
